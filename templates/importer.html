@@ -3,23 +3,47 @@
 {% block contenu %}
 <p class="retour pas-imprime"><a href="{{ url_for('banque', bid=banque.id) }}">← {{ banque.nom }}</a></p>
 <h1>Importer des questions</h1>
-<p>Questions écrites par une IA, ou fichier exporté par un collègue.</p>
+<p>Colle ici des questions écrites par une IA (la consigne à lui donner est plus bas) ou importe le fichier d'un collègue.</p>
 
 <form method="post" enctype="multipart/form-data" class="carte">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="champ">
     <label for="texte">Colle les questions ici</label>
-    <textarea id="texte" name="texte" rows="14" spellcheck="false">{{ texte }}</textarea>
+    <span id="texte-aide" class="aide">Réponse d'une IA : clique sur le bouton « Copier » de son cadre de code (ne sélectionne pas à la souris), pour garder les ## et les [x].</span>
+    <textarea id="texte" name="texte" rows="14" spellcheck="false" aria-describedby="texte-aide">{{ texte }}</textarea>
   </div>
   <div class="champ">
-    <label for="fichier">… ou choisis un fichier .md (par exemple celui d'un collègue)</label>
+    <label for="fichier">… ou choisis le fichier exporté par un collègue (.md)</label>
     <input type="file" id="fichier" name="fichier" accept=".md,.markdown,.txt,text/markdown,text/plain">
   </div>
   <button type="submit" class="principal">Importer dans « {{ banque.nom }} »</button>
 </form>
 
+<section class="carte" aria-labelledby="titre-ia">
+  <h2 id="titre-ia">Faire écrire les questions par une IA</h2>
+  <p>Remplis ces cases : la consigne se complète toute seule. Copie-la dans ton IA (ChatGPT, Gemini, Le Chat, Claude…),
+    puis colle sa réponse dans la zone « Colle les questions ici » ci-dessus.</p>
+  <div class="reglages-ia">
+    <div class="champ">
+      <label for="ia-sujet">Sujet</label>
+      <input id="ia-sujet" data-ia="SUJET" required placeholder="ex. les fractions" maxlength="200">
+    </div>
+    <div class="champ">
+      <label for="ia-nombre">Nombre de questions</label>
+      <input id="ia-nombre" data-ia="NOMBRE" inputmode="numeric" pattern="[0-9]+" size="4" value="{{ nb_defaut }}">
+    </div>
+    <div class="champ">
+      <label for="ia-niveau">Niveau</label>
+      <input id="ia-niveau" data-ia="NIVEAU" placeholder="ex. 5e primaire, 2e secondaire, CM2" maxlength="100">
+    </div>
+  </div>
+  <pre id="consigne-ia" class="exemple" data-modele="{{ consigne }}">{{ consigne }}</pre>
+  <button type="button" class="copier principal" data-cible="consigne-ia">Copier la consigne</button>
+  <span class="discret" role="status" id="copie-etat"></span>
+</section>
+
 <section class="carte" aria-labelledby="titre-format">
-  <h2 id="titre-format">Le format</h2>
+  <h2 id="titre-format">Le format (pour écrire ou corriger les questions toi-même)</h2>
   <p>C'est du texte simple (on l'appelle « Markdown ») : quelques signes repèrent les questions et les réponses.</p>
   <pre class="exemple">## En quelle année commence la Révolution française ?
 - [x] 1789
@@ -33,25 +57,11 @@
   <ul>
     <li>Chaque question commence par <code>##</code>. L'énoncé peut continuer sur les lignes suivantes.</li>
     <li><code>- [x]</code> = bonne réponse, <code>- [ ]</code> (avec un espace entre les crochets) = mauvaise ({{ max_choix }} réponses au maximum).</li>
-    <li>Facultatif, dans <strong>une seule</strong> paire d'accolades à la fin de l'énoncé, séparés par des virgules : les points
-      (<code>{2 pts}</code>, 1 par défaut), <code>partiel</code> pour les points partiels, <code>plusieurs</code> pour des cases à cocher
-      même s'il n'y a qu'une bonne réponse. Exemple : <code>{2 pts, plusieurs}</code>.</li>
-    <li>Plusieurs <code>[x]</code> = question à plusieurs bonnes réponses.</li>
+    <li>Facultatif, à la fin de l'énoncé, dans <strong>une seule</strong> paire d'accolades, séparés par des virgules : les points
+      (<code>{2 pts}</code> ; 1 par défaut), <code>partiel</code> pour les points partiels, <code>plusieurs</code> pour proposer plusieurs cases
+      même s'il n'y a qu'une bonne réponse. Exemple : <code>{2 pts, plusieurs}</code>. Une question avec plusieurs <code>[x]</code>
+      est automatiquement à plusieurs bonnes réponses.</li>
     <li>Si une question a une erreur, rien n'est importé : le texte reste dans la zone, corrige-le et importe à nouveau.</li>
   </ul>
-</section>
-
-<section class="carte" aria-labelledby="titre-ia">
-  <h2 id="titre-ia">Faire écrire les questions par une IA</h2>
-  <p>Copie ce texte dans ton IA (ChatGPT, Claude…), remplace [SUJET] et [CLASSE], puis colle sa réponse dans la zone ci-dessus.</p>
-  <pre id="consigne-ia" class="exemple">Écris 10 questions de QCM sur [SUJET], niveau [CLASSE], en français.
-Réponds uniquement avec ce format Markdown, sans autre texte :
-- chaque question commence par "## " suivi de l'énoncé ;
-- puis chaque réponse sur une ligne : "- [x] " pour une bonne réponse, "- [ ] " pour une mauvaise ;
-- 3 ou 4 réponses par question, une seule bonne en général ;
-- options facultatives, toutes dans UNE seule paire d'accolades à la fin de l'énoncé, séparées par des virgules :
-  "{2 pts}" pour une question plus difficile, "{plusieurs}" s'il y a plusieurs bonnes réponses, ou les deux : "{2 pts, plusieurs}".</pre>
-  <button type="button" class="copier" data-cible="consigne-ia">Copier la consigne</button>
-  <span class="discret" role="status" id="copie-etat"></span>
 </section>
 {% endblock %}

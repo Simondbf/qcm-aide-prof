@@ -1,8 +1,22 @@
 {% extends "base.html" %}
+{% from "macros.html" import supprimer with context %}
 {% block titre %}Épreuves{% endblock %}
 {% block contenu %}
 <h1>Épreuves en ligne</h1>
-<p><a class="bouton principal" href="{{ url_for('epreuves.nouvelle') }}">Nouvelle épreuve</a></p>
+<p class="actions"><a class="bouton principal" href="{{ url_for('epreuves.nouvelle') }}">Nouvelle épreuve</a></p>
+{% if brouillons %}
+<h2>Brouillons</h2>
+<ul class="liste">
+  {% for b in brouillons %}
+  <li>
+    <a href="{{ url_for('epreuves.nouvelle', brouillon=b.id) }}">{{ b.nom }}</a>
+    <span class="discret">modifié le {{ b.maj|date }}
+      {{ supprimer("br" ~ b.id, url_for('epreuves.supprimer_brouillon', bid=b.id), "Supprimer le brouillon « " ~ b.nom ~ " » ?", nom="le brouillon " ~ b.nom) }}</span>
+  </li>
+  {% endfor %}
+</ul>
+<h2>Épreuves</h2>
+{% endif %}
 {% if epreuves %}
 <ul class="liste">
   {% for e in epreuves %}
@@ -10,12 +24,12 @@
     <a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">{{ e|intitule }}</a>
     <span class="discret">{{ e.cree|date }} ·
       {% if terminee(e) %}terminée{% elif e.debut %}en cours{% else %}en attente · code {{ e.code[:3] }} {{ e.code[3:] }}{% endif %}
-      · {{ e.n }} copie(s)
+      · {{ e.n }} copie{{ 's' if e.n > 1 }}
     </span>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<p>Aucune épreuve pour l'instant. Il te faut une classe avec ses élèves et une banque de questions, puis « Nouvelle épreuve ».</p>
+<p>Aucune épreuve créée pour l'instant. Il te faut une classe avec ses élèves et une banque de questions, puis « Nouvelle épreuve ».</p>
 {% endif %}
 {% endblock %}

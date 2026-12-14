@@ -367,7 +367,6 @@ def test_note_cachee_et_corrige(prof):
 
 def test_migration_ajoute_les_colonnes(tmp_path):
     import sqlite3
-    from app import creer_app
     with sqlite3.connect(tmp_path / "qcm.db") as db:
         db.execute("CREATE TABLE epreuves (id INTEGER PRIMARY KEY, prof_id INTEGER, banque_id INTEGER, titre TEXT, "
                    "nb_questions INTEGER, duree INTEGER, tiers_temps INTEGER, duree_tt INTEGER, penalite INTEGER, "
@@ -481,3 +480,67 @@ def test_classe_vide_refusee(prof):
     page = c.post("/epreuves/nouvelle", data={"csrf": t, "matiere": "Maths", "banque": "1", "nb_questions": "1",
                   "duree": "10", "classes": [cid]}).get_data(as_text=True)
     assert "aucun élève" in page
+
+
+def test_modifs_simon(prof):
+    from app import lire_liste, lire_markdown
+    app, c, t, eid, code = prof
+    # Listes d'élèves : espace, capitales, virgule ; 3 mots sans capitales refusés.
+    eleves, erreurs = lire_liste("Dupont Marie\nDE SMET Lucas\nLéa MARTIN\nVan Damme Jean\nZola, Émile")
+    assert eleves == [("Dupont", "Marie"), ("DE SMET", "Lucas"), ("MARTIN", "Léa"), ("Zola", "Émile")]
+    assert erreurs == ["Van Damme Jean"]
+    # 4 réponses au maximum.
+    _, err = lire_markdown("## Q ?\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n- [ ] e")
+    assert err and "4 réponses au maximum" in err[0]
+    # Nombre de questions par défaut : 20, réglable dans le profil.
+    nb = re.compile(r'name="nb_questions"[^>]*value="(\d+)"')
+    assert nb.search(c.get("/epreuves/nouvelle").get_data(as_text=True)).group(1) == "5"  # 20 plafonné à la banque (5)
+    c.post("/profil", data={"csrf": t, "action": "infos", "nom": "Prof", "matieres": "Maths", "nb_defaut": "3"})
+    assert nb.search(c.get("/epreuves/nouvelle").get_data(as_text=True)).group(1) == "3"
+    assert "[NOMBRE]" in c.get("/banques/1/importer").get_data(as_text=True)
+    # Brouillon incomplet : enregistré, listé, rouvert pré-rempli, supprimé à la création.
+    r = c.post("/epreuves/nouvelle", data={"csrf": t, "action": "brouillon", "matiere": "Maths", "titre": "Pas fini"})
+    assert r.status_code == 302
+    liste = c.get("/epreuves").get_data(as_text=True)
+    assert "Brouillons" in liste and "Maths · Pas fini" in liste
+    bid = re.search(r"brouillon=(\d+)", liste).group(1)
+    page = c.get(f"/epreuves/nouvelle?brouillon={bid}").get_data(as_text=True)
+    assert 'value="Pas fini"' in page and f'name="brouillon" value="{bid}"' in page
+    c.post("/epreuves/nouvelle", data={"csrf": t, "brouillon": bid, "matiere": "Maths", "titre": "Fini", "banque": "1",
+           "nb_questions": "2", "duree": "10", "classes": ["1"]})
+    assert "Brouillons" not in c.get("/epreuves").get_data(as_text=True)
+    # Connexion par le nom (unique) ou par l'adresse.
+    c.post("/deconnexion", data={"csrf": t})
+    t2 = csrf(c)
+    assert c.post("/connexion", data={"csrf": t2, "email": "prof", "mdp": "motdepasse1"}).status_code == 302
+    c.post("/deconnexion", data={"csrf": csrf(c, "/profil")})
+    assert c.post("/connexion", data={"csrf": csrf(c), "email": "P@ecole.be", "mdp": "motdepasse1"}).status_code == 302
+
+
+def test_revue_import_et_connexion(prof):
+    from app import lire_liste, lire_markdown
+    app, c, t, eid, code = prof
+    q, err = lire_markdown("```markdown\n## 1. Capitale ?\n- [x] A) Paris\n- [ ] B) Lyon\n\n## Q2 : Président ?\n- [x] D. Trump\n- [ ] Obama\n```")
+    assert not err and q[0]["enonce"] == "Capitale ?" and q[0]["choix"][0][0] == "Paris"
+    assert q[1]["enonce"] == "Président ?" and q[1]["choix"][0][0] == "D. Trump"
+    assert lire_markdown("## 1789 est l'année ?\n- [x] oui\n- [ ] non")[0][0]["enonce"] == "1789 est l'année ?"
+    assert lire_liste("DUPONT Marie 2")[1] == ["DUPONT Marie 2"]
+    # Brouillon et dupliquer avec un identifiant bizarre : pas d'erreur 500.
+    assert c.get("/epreuves/nouvelle?brouillon=²").status_code == 200
+    assert c.get("/epreuves/nouvelle?depuis=99999999999999999999999").status_code == 200
+    # Nom avec majuscule accentuée ; compteur d'essais commun au nom et à l'adresse.
+    c.post("/profil", data={"csrf": t, "action": "infos", "nom": "Élodie Dupont", "matieres": "Maths"})
+    c.post("/deconnexion", data={"csrf": t})
+    for _ in range(10):
+        c.post("/connexion", data={"csrf": csrf(c), "email": "p@ecole.be", "mdp": "mauvais"})
+    r = c.post("/connexion", data={"csrf": csrf(c), "email": "élodie dupont", "mdp": "motdepasse1"})
+    assert r.status_code == 200 and "Trop d" in r.get_data(as_text=True)
+
+
+def test_connexion_nom_accentue(tmp_path):
+    app = creer_app(tmp_path)
+    c = app.test_client()
+    t = csrf(c, "/inscription")
+    c.post("/inscription", data={"csrf": t, "email": "e@x.be", "nom": "Élodie  Dupont", "matieres": "Maths", "mdp": "motdepasse1"})
+    c.post("/deconnexion", data={"csrf": csrf(c, "/profil")})
+    assert c.post("/connexion", data={"csrf": csrf(c), "email": "élodie dupont", "mdp": "motdepasse1"}).status_code == 302

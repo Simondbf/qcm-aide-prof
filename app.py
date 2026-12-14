@@ -36,14 +36,19 @@ SCRIPT_THEME_HASH = "sha256-" + base64.b64encode(hashlib.sha256(SCRIPT_THEME.enc
 AJOUTS = [("epreuves", "note_visible", "INTEGER NOT NULL DEFAULT 1"),
           ("epreuves", "corrige", "INTEGER NOT NULL DEFAULT 0"),
           ("epreuves", "matiere", "TEXT NOT NULL DEFAULT ''"),
-          ("profs", "matieres", "TEXT NOT NULL DEFAULT ''")]
+          ("profs", "matieres", "TEXT NOT NULL DEFAULT ''"),
+          ("profs", "nb_defaut", "INTEGER NOT NULL DEFAULT 20")]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profs (
   id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, nom TEXT NOT NULL,
   mdp TEXT NOT NULL, prochain_numero INTEGER NOT NULL DEFAULT 1,
   tt_defaut INTEGER NOT NULL DEFAULT 0,
-  matieres TEXT NOT NULL DEFAULT ''); -- une par ligne, choisie à chaque épreuve
+  matieres TEXT NOT NULL DEFAULT '', -- une par ligne, choisie à chaque épreuve
+  nb_defaut INTEGER NOT NULL DEFAULT 20); -- nombre de questions par élève proposé à chaque nouvelle épreuve
+CREATE TABLE IF NOT EXISTS brouillons ( -- épreuve pas encore complète : les champs du formulaire, tels quels
+  id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
+  valeurs TEXT NOT NULL, maj REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS classes (
   id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
   nom TEXT NOT NULL, UNIQUE (prof_id, nom));
@@ -90,7 +95,34 @@ CREATE TABLE IF NOT EXISTS copies (
   UNIQUE (epreuve_id, eleve_id));
 """
 FAUX_HASH = generate_password_hash(secrets.token_hex(8))
-MAX_CHOIX = 8  # au-delà, la ligne de cases ne tient plus sur la copie papier
+MAX_CHOIX = 4
+
+# Consigne à copier dans une IA (page d'import) : [SUJET], [NOMBRE] et [NIVEAU] sont remplis par la page.
+CONSIGNE_IA = """Écris [NOMBRE] questions de QCM sur [SUJET], niveau [NIVEAU], en français.
+
+Donne ta réponse dans UN SEUL bloc de code (entre ```), sans aucun texte avant ou après : je dois pouvoir la copier telle quelle.
+
+Format exact à respecter :
+
+## Énoncé de la première question
+- [x] bonne réponse
+- [ ] mauvaise réponse
+- [ ] mauvaise réponse
+- [ ] mauvaise réponse
+
+## Énoncé de la deuxième question {2 pts}
+- [ ] mauvaise réponse
+- [x] bonne réponse
+- [ ] mauvaise réponse
+
+Règles :
+- chaque question commence par "## " suivi de l'énoncé, sur une seule ligne, sans numéro ;
+- puis une réponse par ligne : "- [x] " pour une bonne réponse, "- [ ] " pour une mauvaise, et rien d'autre sur la ligne (pas de lettre A, B, C, pas d'explication, pas d'émoji) ;
+- 2 à 4 réponses par question, jamais plus de 4, toutes différentes ; une seule bonne réponse en général, pas toujours à la même place ;
+- les réponses seront mélangées : pas de « toutes les réponses », « aucune de ces réponses » ni « A et B » ;
+- aucune mise en forme : pas de gras, pas d'italique, pas de formule LaTeX ni de $ ; écris les fractions et puissances en texte simple (3/4, x², √2) ;
+- une ligne vide entre deux questions ; pas de corrigé ni d'explication à la fin ;
+- options facultatives, toutes dans UNE seule paire d'accolades à la fin de l'énoncé, séparées par des virgules : "{2 pts}" pour une question plus difficile, "{plusieurs}" s'il y a plusieurs bonnes réponses, ou les deux : "{2 pts, plusieurs}"."""
 ECHECS_MAX, ECHECS_DUREE = 10, 15 * 60  # connexion bloquée 15 min après 10 échecs pour un même email
 
 
@@ -238,13 +270,21 @@ def creer_app(data=DATA):
 
     @app.route("/connexion", methods=["GET", "POST"])
     def connexion():
+        if session.get("prof_id") and request.method == "GET":
+            return redirect(url_for("accueil"))
         if request.method == "POST":
-            email = request.form.get("email", "").strip().lower()
+            ident = unicodedata.normalize("NFC", " ".join(request.form.get("email", "").split())).casefold()  # adresse ou nom
+            if "@" in ident:
+                p = db().execute("SELECT * FROM profs WHERE email = ?", (ident,)).fetchone()
+            else:  # par le nom : seulement s'il n'y a qu'un prof qui le porte (comparé en Python : NOCASE ignore les accents)
+                memes = [q for q in db().execute("SELECT * FROM profs")
+                         if unicodedata.normalize("NFC", " ".join(q["nom"].split())).casefold() == ident]
+                p = memes[0] if len(memes) == 1 else None
+            email = p["email"] if p else ident  # un seul compteur d'essais par compte, qu'on tape le nom ou l'adresse
             n, depuis = echecs.get(email, (0, 0))
             if n >= ECHECS_MAX and time.time() - depuis < ECHECS_DUREE:
                 flash("Trop d'essais : réessaie dans 15 minutes, ou utilise « Mot de passe oublié ».")
                 return render_template("connexion.html")
-            p = db().execute("SELECT * FROM profs WHERE email = ?", (email,)).fetchone()
             # Hash factice si l'email est inconnu : même temps de réponse, on ne révèle pas les comptes.
             if check_password_hash(p["mdp"] if p else FAUX_HASH, request.form.get("mdp", "")) and p:
                 echecs.pop(email, None)
@@ -252,7 +292,7 @@ def creer_app(data=DATA):
                 return redirect(url_for("accueil"))
             maintenant = time.time()
             echecs[email] = (n + 1, depuis) if maintenant - depuis < ECHECS_DUREE else (1, maintenant)
-            flash("Adresse e-mail ou mot de passe incorrect.")
+            flash("Adresse e-mail, nom ou mot de passe incorrect. Si un autre prof porte le même nom que toi, connecte-toi avec ton adresse e-mail.")
         return render_template("connexion.html")
 
     @app.route("/mot-de-passe-oublie", methods=["GET", "POST"])
@@ -313,11 +353,15 @@ def creer_app(data=DATA):
         if request.method == "POST" and f.get("action") == "infos":
             nom = " ".join(f.get("nom", "").split())[:100]
             matieres = lire_matieres(f.get("matieres"))
+            nb = f.get("nb_defaut", str(p["nb_defaut"])).strip()
             if not nom or not matieres:
                 flash("Indique ton nom et au moins une matière.")
+            elif not (nb.isascii() and nb.isdigit() and 1 <= int(nb) <= 200):
+                flash("Le nombre de questions par élève doit être entre 1 et 200.")
             else:
                 with db():
-                    db().execute("UPDATE profs SET nom = ?, matieres = ? WHERE id = ?", (nom, "\n".join(matieres), pid))
+                    db().execute("UPDATE profs SET nom = ?, matieres = ?, nb_defaut = ? WHERE id = ?",
+                                 (nom, "\n".join(matieres), int(nb), pid))
                 session["prof_nom"] = nom
                 flash("Profil enregistré.")
                 return redirect(url_for("profil"))
@@ -391,8 +435,8 @@ def creer_app(data=DATA):
                 flash(f"{len(eleves)} élève(s) ajouté(s).")
             if erreurs:
                 # On réaffiche les lignes refusées pour que le prof les corrige sans tout recoller.
-                flash("Lignes à corriger (il faut « Nom ; Prénom », ou une colonne Nom et une colonne Prénom "
-                      "copiées depuis un tableur) : elles sont restées dans la zone de saisie.")
+                flash(f"{len(erreurs)} ligne(s) non ajoutée(s), restée(s) dans la zone de saisie : il manque le prénom, ou on ne sait pas où s'arrête le nom. "
+                      "Écris le NOM en capitales (« DE SMET Lucas ») ou mets un point-virgule entre nom et prénom (« De Smet ; Lucas »).")
                 return render_template("classe.html", classe=c, eleves=eleves_de(cid), liste="\n".join(erreurs))
             return redirect(url_for("classe", cid=cid))
         return render_template("classe.html", classe=c, eleves=eleves_de(cid))
@@ -532,6 +576,10 @@ def creer_app(data=DATA):
     def importer(bid):
         b = a_moi("banques", bid)
         texte = ""
+        nb_defaut = db().execute("SELECT nb_defaut FROM profs WHERE id = ?", (session["prof_id"],)).fetchone()[0]
+
+        def page(texte):
+            return render_template("importer.html", banque=b, texte=texte, consigne=CONSIGNE_IA, nb_defaut=nb_defaut)
         if request.method == "POST":
             fichier = request.files.get("fichier")
             texte = request.form.get("texte", "")
@@ -539,8 +587,8 @@ def creer_app(data=DATA):
                 try:
                     texte = fichier.read().decode("utf-8-sig")
                 except UnicodeDecodeError:
-                    flash("Fichier illisible : enregistre-le en UTF-8 (ou copie-colle son contenu).")
-                    return render_template("importer.html", banque=b, texte="")
+                    flash("Fichier illisible : ouvre-le et copie-colle son contenu dans la zone de texte.")
+                    return page("")
             questions, erreurs = lire_markdown(texte)
             if erreurs:  # tout ou rien : le prof corrige et réimporte, sans doublons
                 flash("Rien n'a été importé. À corriger : " + " · ".join(erreurs))
@@ -554,7 +602,7 @@ def creer_app(data=DATA):
                                          [(qid, t, c, i) for i, (t, c) in enumerate(q["choix"])])
                 flash(f"{len(questions)} question(s) importée(s).")
                 return redirect(url_for("banque", bid=bid))
-        return render_template("importer.html", banque=b, texte=texte)
+        return page(texte)
 
     @app.post("/questions/<int:qid>/supprimer")
     @connecte
@@ -578,13 +626,31 @@ def hacher(jeton):
     return hashlib.sha256(jeton.encode()).hexdigest()
 
 
+def separer_nom(mots):
+    """« DUPONT Marie », « Marie DUPONT » (nom en capitales), sinon « Dupont Marie » (nom puis prénom)."""
+    if any(c.isdigit() for m in mots for c in m):
+        return [" ".join(mots)]  # « DUPONT Marie 2 », « 3A » : à corriger par le prof
+    capitales = [m.isupper() and len(m) > 1 for m in mots]
+    if 0 < sum(capitales) < len(mots):
+        if capitales[0]:  # NOM(S) en tête
+            n = capitales.index(False)
+            return [" ".join(mots[:n]), " ".join(mots[n:])]
+        if capitales[-1]:  # prénom(s) puis NOM(S)
+            n = len(mots) - capitales[::-1].index(False)
+            return [" ".join(mots[n:]), " ".join(mots[:n])]
+    if len(mots) == 2:
+        return mots
+    return [" ".join(mots)]  # 3 mots sans capitales : impossible de savoir où s'arrête le nom
+
+
 def lire_liste(texte):
     """Lignes « Nom ; Prénom » ou « Nom<TAB>Prénom » (copier-coller depuis un tableur)."""
     eleves, erreurs = [], []
     for ligne in unicodedata.normalize("NFC", texte).splitlines():  # NFC : accents décomposés d'un copier-coller Mac
         if not ligne.strip():
             continue
-        parts = [" ".join(p.split()) for p in (ligne.split("\t") if "\t" in ligne else ligne.split(";"))]
+        sep = next((s for s in ("\t", ";", ",") if s in ligne), None)
+        parts = [" ".join(p.split()) for p in ligne.split(sep)] if sep else separer_nom(ligne.split())
         parts = [p[:100] for p in parts if p]
         if len(parts) == 2 and parts[0].casefold() in ("nom", "noms") and parts[1].casefold() in ("prénom", "prénoms", "prenom", "prenoms"):
             continue  # ligne d'en-tête copiée depuis le tableur
@@ -614,7 +680,7 @@ def lire_question(form):
     if len(donnees["enonce"]) > 5000 or any(len(t) > 500 for t, _ in choix):
         return "Texte trop long (énoncé : 5000 caractères, réponse : 500).", donnees
     if len(choix) > MAX_CHOIX:
-        return f"{MAX_CHOIX} réponses au maximum.", donnees
+        return f"{MAX_CHOIX} réponses au maximum : retire-en.", donnees
     if len({t.casefold() for t, _ in choix}) < len(choix):
         return "Deux réponses sont identiques.", donnees
     if len(choix) < 2:
@@ -661,13 +727,16 @@ def lire_markdown(texte):
     blocs = [b for b in blocs if b["choix"] or any(l.strip() for l in b["lignes"])]
     questions, erreurs = [], []
     for n, b in enumerate(blocs, 1):
+        # « A) 1789 », « b. 1792 » sur toutes les réponses : lettres retirées, elles n'ont plus de sens une fois mélangées.
+        if len(b["choix"]) > 1 and all(re.match(r"[A-Da-d][).]\s+", c) for c, _ in b["choix"]):
+            b["choix"] = [(re.sub(r"^[A-Da-d][).]\s+", "", c), ok) for c, ok in b["choix"]]
         lignes = [b["titre"]] + b["lignes"]
         options = ""
         # Options entre accolades à la fin du titre ou de la dernière ligne de l'énoncé.
         for i in (0, *[j for j in range(len(lignes) - 1, 0, -1) if lignes[j].strip()][:1]):
             if m := OPTIONS_MD.search(lignes[i]):
                 lignes[i], options = lignes[i][:m.start()].rstrip(), m.group(1).casefold()
-        lignes[0] = re.sub(r"^question\s*\d+\s*[:.)-]?\s*", "", lignes[0], flags=re.I)  # « Question 3 : »
+        lignes[0] = re.sub(r"^(?:question\s*\d+\s*[:.)-]?|q\d+\s*[:.)-]|\d+\s*[.)]\s)\s*", "", lignes[0], flags=re.I)  # « Question 3 : », « Q1 : », « 1. »
         enonce = nettoyer_md("\n".join(lignes))
         points = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:pts?|points?)", options)
         justes = [str(i) for i, (_, ok) in enumerate(b["choix"]) if ok]
@@ -681,7 +750,7 @@ def lire_markdown(texte):
         else:
             questions.append(donnees)
     if not blocs:
-        erreurs.append("Aucune question trouvée : chaque question doit commencer par une ligne « ## ».")
+        erreurs.append("Aucune question trouvée : chaque question doit commencer par une ligne « ## ». Réponse d'une IA : as-tu copié avec le bouton « Copier » de son cadre de code ?")
     return questions, erreurs
 
 
@@ -693,7 +762,7 @@ def proteger_md(texte):
 def ecrire_markdown(nom, questions, choix):
     """Banque -> fichier Markdown au format de l'import (pour l'envoyer à un collègue). Les images ne suivent pas."""
     lignes = [f"Banque « {nom} », exportée le {time.strftime('%d/%m/%Y')}. À importer dans une banque : "
-              "« Importer (Markdown, IA) ». Les images ne sont pas incluses.", ""]
+              "« Importer des questions ». Les images ne sont pas incluses.", ""]
     for q in questions:
         options = [f"{q['points']:g} pts"] + (["plusieurs"] if q["multiple"] else []) + (["partiel"] if q["partiel"] else [])
         premiere, *suite = [proteger_md(l) for l in q["enonce"].splitlines() or [""]]

@@ -27,24 +27,41 @@ for (const bouton of document.querySelectorAll('.imprimer')) {
   bouton.addEventListener('click', () => window.print());
 }
 
-// Ajouter une ligne de réponse : on recopie la dernière ligne, vidée, avec le bon numéro.
+// Réponses : ajouter une ligne (jusqu'au maximum) ou en retirer une (au moins 2). Les numéros suivent l'ordre.
 const ajout = document.getElementById('ajout-choix');
 if (ajout) {
   const liste = document.getElementById('lignes-choix');
+  const renumeroter = () => {
+    [...liste.children].forEach((ligne, i) => {
+      ligne.querySelector('input[name=choix]').setAttribute('aria-label', `Réponse ${i + 1}`);
+      const juste = ligne.querySelector('input[name=correct]');
+      juste.value = String(i);
+      juste.setAttribute('aria-label', `Réponse ${i + 1} : bonne réponse`);
+      const retirer = ligne.querySelector('.retirer-choix');
+      retirer.setAttribute('aria-label', `Retirer la réponse ${i + 1}`);
+      retirer.hidden = liste.children.length <= 2;
+    });
+    ajout.hidden = liste.children.length >= Number(ajout.dataset.max);
+  };
   ajout.addEventListener('click', () => {
     if (liste.children.length >= Number(ajout.dataset.max)) return;
     const ligne = liste.lastElementChild.cloneNode(true);
-    const index = liste.children.length;
-    const texte = ligne.querySelector('input[name=choix]');
-    const juste = ligne.querySelector('input[name=correct]');
-    texte.value = '';
-    texte.setAttribute('aria-label', `Réponse ${index + 1}`);
-    juste.checked = false;
-    juste.value = String(index);
-    juste.setAttribute('aria-label', `Réponse ${index + 1} : bonne réponse`);
+    ligne.querySelector('input[name=choix]').value = '';
+    ligne.querySelector('input[name=correct]').checked = false;
     liste.append(ligne);
-    texte.focus();
+    renumeroter();
+    ligne.querySelector('input[name=choix]').focus();
   });
+  liste.addEventListener('click', (ev) => {
+    const bouton = ev.target.closest('.retirer-choix');
+    if (!bouton || liste.children.length <= 2) return;
+    const ligne = bouton.closest('li');
+    const suivante = ligne.nextElementSibling || ligne.previousElementSibling;
+    ligne.remove();
+    renumeroter();
+    suivante.querySelector('input[name=choix]').focus();
+  });
+  renumeroter();
 }
 
 // Garder aria-invalid en phase avec :user-invalid (lecteurs d'écran).
@@ -212,9 +229,15 @@ window.addEventListener('afterprint', () => replies.forEach((d) => { d.open = fa
 for (const bouton of document.querySelectorAll('.copier')) {
   bouton.addEventListener('click', async () => {
     const etat = document.getElementById('copie-etat');
+    const sujet = document.getElementById('ia-sujet');
+    if (sujet && !sujet.value.trim()) {
+      etat.textContent = 'Indique d’abord le sujet.';
+      sujet.focus();
+      return;
+    }
     try {
       await navigator.clipboard.writeText(document.getElementById(bouton.dataset.cible).textContent);
-      etat.textContent = 'Copié ✓';
+      etat.textContent = 'Consigne copiée ✓ Colle-la dans ton IA.';
     } catch {
       etat.textContent = 'Copie impossible : sélectionne le texte à la main.';
     }
@@ -252,3 +275,17 @@ document.addEventListener('submit', (ev) => {
 window.addEventListener('pageshow', () => {
   for (const b of document.querySelectorAll('button:disabled')) b.disabled = false;
 });
+
+// Page d'import : sujet, nombre de questions et niveau remplis par le prof vont dans la consigne pour l'IA.
+const consigne = document.getElementById('consigne-ia');
+if (consigne) {
+  const champs = document.querySelectorAll('[data-ia]');
+  const remplir = () => {
+    let texte = consigne.dataset.modele;
+    if (!document.getElementById('ia-niveau').value.trim()) texte = texte.replace(', niveau [NIVEAU]', '');
+    for (const c of champs) texte = texte.replaceAll(`[${c.dataset.ia}]`, () => c.value.trim() || `[${c.dataset.ia}]`); // fonction : pas d'interprétation des $
+    consigne.textContent = texte;
+  };
+  for (const c of champs) c.addEventListener('input', remplir);
+  remplir();
+}

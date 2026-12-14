@@ -38,6 +38,7 @@
 }
 
 body { margin: 0; }
+[hidden] { display: none !important; } /* sinon display:inline-flex des boutons l'emporte */
 main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 h1 { font-family: var(--titres); font-weight: 600; font-size: clamp(1.8rem, 4vw, 2.4rem); line-height: 1.15; margin-block: 0.5rem 1rem; }
 h2 { font-family: var(--titres); font-weight: 600; font-size: 1.3rem; margin: 0 0 0.5rem; }
@@ -67,6 +68,7 @@ a { color: var(--accent); }
 .champ { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; margin-block-end: 1.25rem; }
 .champ > input:not([type=checkbox], [type=radio], [type=file]), .champ > textarea, .champ > select { width: 100%; }
 .champ > input[size] { width: auto; } /* petits nombres : durée, points, code de retour */
+.champ > input[type=file] { width: 100%; }
 .aide, .discret { color: var(--doux); font-size: 0.9rem; }
 .erreur { display: none; color: var(--danger); font-size: 0.9rem; }
 :user-invalid { border-color: var(--danger); background: var(--danger-doux); }
@@ -99,8 +101,8 @@ fieldset { border: 1px solid var(--trait); border-radius: 0.75rem; margin-block-
 .carte fieldset:not(.carte) { border: 0; padding: 0; margin-inline: 0; }
 .carte fieldset:not(.carte) > legend { font-weight: 600; padding: 0; margin-block-end: 0.25rem; }
 fieldset label { display: block; padding-block: 0.3rem; }
-fieldset label.si-multiple { display: none; margin-inline-start: 1.5rem; }
-fieldset:has(#multiple:checked) label.si-multiple { display: block; }
+fieldset .si-multiple { display: none; margin-inline-start: 1.5rem; }
+fieldset:has(#multiple:checked) .si-multiple { display: block; }
 
 .lignes-choix { padding-inline-start: 1.5rem; }
 .lignes-choix li { margin-block-end: 0.5rem; }
@@ -275,3 +277,6 @@ p { max-width: 75ch; }
   .carte { padding: 1rem 1.1rem; }
 }
 .etapes :is(h2, h3) { font-size: 1.2rem; }
+.centre .champ { align-items: center; }
+.lignes-choix .retirer-choix { margin-inline-start: 0.75rem; }
+.reglages-ia { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0 1rem; }

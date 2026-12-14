@@ -29,10 +29,10 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="champ">
     <label for="liste">Ajouter des élèves</label>
-    <span id="liste-aide" class="aide">Un élève par ligne : « Nom ; Prénom ». Tu peux aussi copier deux colonnes (Nom, Prénom) depuis Excel ou un tableur et les coller ici. Un numéro est attribué automatiquement.</span>
-    <textarea id="liste" name="liste" rows="8" required aria-describedby="liste-aide" placeholder="Dupont ; Marie&#10;Martin ; Léo">{{ liste }}</textarea>
+    <span id="liste-aide" class="aide">Un élève par ligne, NOM puis prénom : « DUPONT Marie » ou « Dupont ; Marie ». Tu peux aussi coller deux colonnes (Nom, Prénom) copiées depuis Excel. Chaque élève reçoit un numéro.</span>
+    <textarea id="liste" name="liste" rows="8" required aria-describedby="liste-aide" placeholder="DUPONT Marie&#10;DE SMET Lucas">{{ liste }}</textarea>
   </div>
-  <button type="submit" class="principal">Ajouter</button>
+  <button type="submit" class="principal">Valider</button>
 </form>
 
 <div class="pas-imprime zone-danger">

@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 {% block titre %}Rejoindre une épreuve{% endblock %}
 {% block contenu %}
-<form method="get" class="carte etroit">
+<form method="get" class="carte etroit centre">
   <h1>Rejoindre une épreuve</h1>
   <div class="champ">
     <label for="code">Code donné par le prof</label>
-    <span class="aide" id="code-aide">6 chiffres</span>
     <input id="code" name="code" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false"
-           required pattern="[0-9 ]{6,7}" class="grand" enterkeyhint="go" autofocus aria-describedby="code-aide">
+           required pattern="[0-9 ]{6,7}" class="grand" enterkeyhint="go" autofocus>
   </div>
   <button type="submit" class="principal">Rejoindre</button>
 </form>

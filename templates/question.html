@@ -39,17 +39,18 @@
   </fieldset>
 
   <fieldset>
-    <legend>Réponses <span class="aide">(coche les bonnes ; les lignes laissées vides sont ignorées ; {{ max_choix }} au maximum)</span></legend>
+    <legend>Réponses <span class="aide">(2 à {{ max_choix }} : coche la ou les bonnes ; les lignes vides sont ignorées)</span></legend>
     <ol id="lignes-choix" class="lignes-choix">
-      {% set lignes = choix + [('', 0)] * ([4 - choix|length, 1]|max) %}
+      {% set lignes = choix + [('', 0)] * ([max_choix - choix|length, 0]|max) %}
       {% for texte, juste in lignes %}
       <li>
         <input name="choix" value="{{ texte }}" aria-label="Réponse {{ loop.index }}" maxlength="500">
         <label><input type="checkbox" name="correct" value="{{ loop.index0 }}" {{ 'checked' if juste }} aria-label="Réponse {{ loop.index }} : bonne réponse"> bonne réponse</label>
+        <button type="button" class="lien retirer-choix" hidden aria-label="Retirer la réponse {{ loop.index }}">Retirer</button>
       </li>
       {% endfor %}
     </ol>
-    <button type="button" id="ajout-choix" data-max="{{ max_choix }}">Ajouter une réponse</button>
+    <button type="button" id="ajout-choix" data-max="{{ max_choix }}" hidden>Ajouter une réponse</button>
   </fieldset>
 
   <div class="actions">

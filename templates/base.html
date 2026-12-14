@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <script>{{ script_theme }}</script>
   <title>{% block titre %}QCM{% endblock %} · QCM profs</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block tete %}{% endblock %}
   <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>

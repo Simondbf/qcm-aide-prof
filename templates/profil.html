@@ -10,13 +10,18 @@
   <p class="discret">Adresse e-mail : {{ p.email }}</p>
   <div class="champ">
     <label for="nom">Mon nom</label>
-    <span id="nom-aide" class="aide">Pour toi seulement : les élèves ne le voient pas.</span>
+    <span id="nom-aide" class="aide">Les élèves ne le voient pas. Il peut aussi te servir à te connecter.</span>
     <input id="nom" name="nom" value="{{ p.nom }}" autocomplete="name" required maxlength="100" aria-describedby="nom-aide">
   </div>
   <div class="champ">
     <label for="matieres">Mes matières</label>
     <span id="matieres-aide" class="aide">Séparées par des virgules. Tu choisis la matière à chaque épreuve ; les élèves la voient.</span>
     <input id="matieres" name="matieres" value="{{ p.matieres.replace('\n', ', ') }}" required maxlength="600" aria-describedby="matieres-aide">
+  </div>
+  <div class="champ">
+    <label for="nb_defaut">Nombre de questions par élève (valeur par défaut)</label>
+    <span id="nb-defaut-aide" class="aide">Proposé pour chaque nouvelle épreuve et dans la consigne pour l'IA ; tu peux le changer à chaque fois.</span>
+    <input id="nb_defaut" name="nb_defaut" inputmode="numeric" pattern="[0-9]+" required size="4" value="{{ p.nb_defaut }}" aria-describedby="nb-defaut-aide">
   </div>
   <button type="submit" class="principal">Enregistrer</button>
 </form>

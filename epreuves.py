@@ -141,7 +141,12 @@ def liste():
     lignes = db().execute(
         "SELECT e.*, (SELECT COUNT(*) FROM copies c WHERE c.epreuve_id = e.id AND c.jeton != '') AS n "
         "FROM epreuves e WHERE e.prof_id = ? ORDER BY e.cree DESC", (session["prof_id"],)).fetchall()
-    return render_template("epreuves.html", epreuves=lignes, terminee=terminee)
+    brouillons = []
+    for b in db().execute("SELECT * FROM brouillons WHERE prof_id = ? ORDER BY maj DESC", (session["prof_id"],)):
+        v = dict(json.loads(b["valeurs"]))
+        brouillons.append({"id": b["id"], "maj": b["maj"],
+                           "nom": " · ".join(x for x in (v.get("matiere"), v.get("titre")) if x) or "Épreuve sans titre"})
+    return render_template("epreuves.html", epreuves=lignes, terminee=terminee, brouillons=brouillons)
 
 
 @bp.route("/epreuves/nouvelle", methods=["GET", "POST"])
@@ -152,8 +157,21 @@ def nouvelle():
                            "WHERE b.prof_id = ? GROUP BY b.id ORDER BY b.nom COLLATE FR", (pid,)).fetchall()
     classes = db().execute("SELECT c.*, COUNT(el.id) AS n FROM classes c LEFT JOIN eleves el ON el.classe_id = c.id "
                            "WHERE c.prof_id = ? GROUP BY c.id ORDER BY c.nom COLLATE FR", (pid,)).fetchall()
-    prof = db().execute("SELECT tt_defaut, matieres FROM profs WHERE id = ?", (pid,)).fetchone()
+    prof = db().execute("SELECT tt_defaut, matieres, nb_defaut FROM profs WHERE id = ?", (pid,)).fetchone()
     matieres = prof["matieres"].split("\n") if prof["matieres"] else []
+    brouillon = request.values.get("brouillon", "")
+    brouillon = brouillon.isascii() and brouillon.isdigit() and len(brouillon) < 10 and db().execute("SELECT * FROM brouillons WHERE id = ? AND prof_id = ?",
+                                                     (int(brouillon), pid)).fetchone()
+    if request.method == "POST" and request.form.get("action") == "brouillon":
+        # Brouillon : on garde les champs tels quels, sans rien vérifier.
+        valeurs = json.dumps([(k, v[:200]) for k, v in request.form.items(multi=True) if k not in ("csrf", "action", "brouillon")][:200])
+        with db():
+            if brouillon:
+                db().execute("UPDATE brouillons SET valeurs = ?, maj = ? WHERE id = ?", (valeurs, time.time(), brouillon["id"]))
+            else:
+                db().execute("INSERT INTO brouillons (prof_id, valeurs, maj) VALUES (?, ?, ?)", (pid, valeurs, time.time()))
+        flash("Brouillon enregistré : tu le retrouves dans « Épreuves ».")
+        return redirect(url_for("epreuves.liste"))
     if request.method == "POST":
         f = request.form
         banque = next((b for b in banques if str(b["id"]) == f.get("banque")), None)
@@ -167,7 +185,7 @@ def nouvelle():
         matiere = f.get("matiere") if f.get("matiere") in matieres else None
         erreur = (not matiere and "Choisis la matière."
                   or not banque and "Choisis une banque de questions."
-                  or nb is None and f"Le nombre de questions doit être entre 1 et {banque['n']} (taille de la banque)."
+                  or nb is None and f"La banque choisie n'a que {banque['n']} question{'s' if banque['n'] > 1 else ''} : mets {banque['n']} au plus."
                   or duree is None and f"La durée doit être entre 1 et {MINUTES_MAX} minutes."
                   or duree_tt is None and "Indique le temps supplémentaire du tiers-temps, en minutes."
                   or not choisies and "Choisis au moins une classe."
@@ -185,9 +203,13 @@ def nouvelle():
                     (pid, banque["id"], matiere, titre, nb, duree * 60, int(tt), duree_tt * 60,
                      int(f.get("penalite") == "1"), code, time.time())).lastrowid
                 db().executemany("INSERT INTO epreuve_classes VALUES (?, ?)", [(eid, c) for c in choisies])
+                if brouillon:
+                    db().execute("DELETE FROM brouillons WHERE id = ?", (brouillon["id"],))
             return redirect(url_for("epreuves.epreuve", eid=eid))
     valeurs = None
-    if request.method == "GET" and request.args.get("depuis", "").isdigit():
+    if request.method == "GET" and brouillon:
+        valeurs = MultiDict(json.loads(brouillon["valeurs"]))
+    elif request.method == "GET" and (d := request.args.get("depuis", "")).isascii() and d.isdigit() and len(d) < 10:
         # « Dupliquer » : formulaire pré-rempli avec les réglages d'une épreuve, que le prof ajuste (classes, durée…).
         e = a_moi("epreuves", int(request.args["depuis"]))
         classes_e = [str(r[0]) for r in db().execute("SELECT classe_id FROM epreuve_classes WHERE epreuve_id = ?", (e["id"],))]
@@ -196,7 +218,16 @@ def nouvelle():
                              ("duree_tt", str(e["duree_tt"] // 60 or "")), ("tiers_temps", "1" if e["tiers_temps"] else ""),
                              ("penalite", "1" if e["penalite"] else "")] + [("classes", c) for c in classes_e])
     return render_template("epreuve_nouvelle.html", banques=banques, classes=classes, matieres=matieres, valeurs=valeurs,
-                           tt_defaut=prof["tt_defaut"] or "")
+                           tt_defaut=prof["tt_defaut"] or "", nb_defaut=prof["nb_defaut"], brouillon=brouillon)
+
+
+@bp.post("/brouillons/<int:bid>/supprimer")
+@connecte
+def supprimer_brouillon(bid):
+    with db():
+        db().execute("DELETE FROM brouillons WHERE id = ? AND prof_id = ?", (bid, session["prof_id"]))
+    flash("Brouillon supprimé.")
+    return redirect(url_for("epreuves.liste"))
 
 
 def eleves_epreuve(eid):

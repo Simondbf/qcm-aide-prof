@@ -5,8 +5,8 @@
   <h1>Connexion</h1>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="champ">
-    <label for="email">Adresse e-mail</label>
-    <input type="email" id="email" name="email" value="{{ request.form.email }}" autocomplete="username" spellcheck="false" required enterkeyhint="next">
+    <label for="email">Adresse e-mail ou nom (comme dans ton profil)</label>
+    <input type="text" id="email" name="email" autocapitalize="none" autocorrect="off" value="{{ request.form.email }}" autocomplete="username" spellcheck="false" required enterkeyhint="next">
   </div>
   <div class="champ">
     <label for="mdp">Mot de passe</label>

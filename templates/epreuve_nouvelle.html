@@ -3,7 +3,8 @@
 {% block contenu %}
 <p class="retour pas-imprime"><a href="{{ url_for('epreuves.liste') }}">← Mes épreuves</a></p>
 <h1>Nouvelle épreuve en ligne</h1>
-{% if valeurs %}<p class="message">Épreuve dupliquée : ajuste les classes et les réglages, puis crée-la. Chaque élève aura de nouvelles questions tirées au hasard.</p>{% endif %}
+{% if brouillon %}<p class="message">Brouillon : complète l'épreuve, puis crée-la.</p>
+{% elif valeurs %}<p class="message">Épreuve dupliquée : ajuste les classes et les réglages, puis crée-la. Chaque élève aura de nouvelles questions tirées au hasard.</p>{% endif %}
 {% if not matieres %}
 <p class="message">Ajoute d'abord tes matières dans <a href="{{ url_for('profil') }}">ton profil</a>.</p>
 {% elif not banques or not classes %}
@@ -15,6 +16,7 @@
 {% set f = valeurs or request.form %}
 <form method="post" class="carte">
   <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if brouillon %}<input type="hidden" name="brouillon" value="{{ brouillon.id }}">{% endif %}
   <div class="champ">
     <label for="matiere">Matière</label>
     <span id="matiere-aide" class="aide">Tes matières se règlent dans <a href="{{ url_for('profil') }}">ton profil</a>.</span>
@@ -35,9 +37,10 @@
   </div>
   <div class="champ">
     <label for="nb_questions">Nombre de questions par élève</label>
-    <span id="nb-aide" class="aide">Tirées au hasard dans la banque, différentes d'un élève à l'autre si la banque en contient plus.</span>
+    <span id="nb-aide" class="aide">Tirées au hasard dans la banque, au plus autant qu'elle en contient. Si elle en contient plus, chaque élève a des questions différentes.
+      Valeur par défaut : dans <a href="{{ url_for('profil') }}">ton profil</a>.</span>
     <input id="nb_questions" name="nb_questions" type="text" inputmode="numeric" pattern="[0-9]+" required size="4"
-           value="{{ f.nb_questions or banques[0].n }}" aria-describedby="nb-aide">
+           value="{{ f.nb_questions or [nb_defaut, banques[0].n]|min }}" aria-describedby="nb-aide">
   </div>
   <div class="champ">
     <label for="duree">Durée (minutes)</label>
@@ -70,7 +73,11 @@
       Ça compte dès la 1re seconde, notifications comprises : les élèves doivent mettre leur appareil en « Ne pas déranger » (c'est affiché avant le début).
       Tu pourras annuler la pénalité d'un élève dans les résultats.</p>
   </fieldset>
-  <button type="submit" class="principal">Créer l'épreuve</button>
+  <div class="actions">
+    <button type="submit" class="principal">Créer l'épreuve</button>
+    <button type="submit" name="action" value="brouillon" formnovalidate>Enregistrer comme brouillon</button>
+  </div>
+  <p class="aide">Pas encore fini ? Le brouillon garde ce que tu as rempli, même incomplet.</p>
 </form>
 {% endif %}
 {% endblock %}
