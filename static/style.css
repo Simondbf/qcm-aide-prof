@@ -233,3 +233,6 @@ h1 em { color: var(--accent); }
 .qr svg, .grand-qr svg { background: #fff; padding: 0.75rem; border-radius: 0.75rem; box-sizing: border-box; }
 dialog { background: var(--carte); color: var(--encre); }
 fieldset.carte > legend { font-family: var(--titres); font-weight: 600; font-size: 1.15rem; padding-inline: 0.4rem; }
+
+/* Copie élève : texte non sélectionnable (pas de copier vers une IA ; le JS bloque aussi copier, coller, clic droit). */
+#copie { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

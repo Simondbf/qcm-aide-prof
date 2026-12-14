@@ -10,8 +10,9 @@ import uuid
 from pathlib import Path
 
 from datetime import timedelta
+from urllib.parse import quote
 
-from flask import (Flask, abort, flash, g, redirect, render_template, request,
+from flask import (Flask, Response, abort, flash, g, redirect, render_template, request,
                    send_from_directory, session, url_for)
 from markupsafe import Markup
 from werkzeug.datastructures import MultiDict
@@ -418,6 +419,19 @@ def creer_app(data=DATA):
                                        (q["id"],)).fetchall() for q in qs}
         return render_template("banque.html", banque=b, questions=qs, choix=choix)
 
+    @app.get("/banques/<int:bid>/export.md")
+    @connecte
+    def exporter_banque(bid):
+        b = a_moi("banques", bid)
+        qs = db().execute("SELECT * FROM questions WHERE banque_id = ? ORDER BY id", (bid,)).fetchall()
+        choix = {q["id"]: db().execute("SELECT texte, correct FROM choix WHERE question_id = ? ORDER BY ordre",
+                                       (q["id"],)).fetchall() for q in qs}
+        texte = ecrire_markdown(b["nom"], qs, choix)
+        nom = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in b["nom"])[:60] or "banque"
+        vrai_nom = quote(f"questions-{b['nom']}.md")
+        return Response(texte, mimetype="text/markdown", headers={
+            "Content-Disposition": f"attachment; filename=\"questions-{nom}.md\"; filename*=UTF-8''{vrai_nom}"})
+
     @app.post("/banques/<int:bid>/supprimer")
     @connecte
     def supprimer_banque(bid):
@@ -630,6 +644,31 @@ def lire_markdown(texte):
     if not blocs:
         erreurs.append("Aucune question trouvée : chaque question doit commencer par une ligne « ## ».")
     return questions, erreurs
+
+
+def proteger_md(texte):
+    """**gras** et __souligné__ sont nettoyés à l'import : on casse les paires (2**3 reste 2**3)."""
+    return texte.replace("**", "*\u200b*").replace("__", "_\u200b_")
+
+
+def ecrire_markdown(nom, questions, choix):
+    """Banque -> fichier Markdown au format de l'import (pour l'envoyer à un collègue). Les images ne suivent pas."""
+    lignes = [f"Banque « {nom} », exportée le {time.strftime('%d/%m/%Y')}. À importer dans une banque : "
+              "« Importer (Markdown, IA) ». Les images ne sont pas incluses.", ""]
+    for q in questions:
+        options = [f"{q['points']:g} pts"] + (["plusieurs"] if q["multiple"] else []) + (["partiel"] if q["partiel"] else [])
+        premiere, *suite = [proteger_md(l) for l in q["enonce"].splitlines() or [""]]
+        # Ce que l'import interprète serait mal relu : précédé ou suivi d'un caractère invisible (\u200b, pas un espace).
+        if re.match(r"(?i)\s*question\s*\d", premiere):
+            premiere = "\u200b" + premiere
+        suite = ["\u200b" + l if re.match(r"\s*(?:#|```)|\s*(?:[-*+]|\d+[.)])\s*\[", l) else l for l in suite]
+        pleines = [i for i, l in enumerate(suite) if l.strip()]
+        if pleines and OPTIONS_MD.search(suite[pleines[-1]]):
+            suite[pleines[-1]] += "\u200b"
+        lignes += [f"## {premiere} {{{', '.join(options)}}}", *suite]
+        lignes += [f"- [{'x' if c['correct'] else ' '}] {proteger_md(c['texte'])}" for c in choix[q["id"]]]
+        lignes.append("")
+    return "\n".join(lignes)
 
 
 def enregistrer_image(fichier, dossier):

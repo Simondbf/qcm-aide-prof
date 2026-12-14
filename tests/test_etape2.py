@@ -411,3 +411,35 @@ def test_matieres_profil_et_intitule(prof):
     assert "Choisis la matière" in c.post("/epreuves/nouvelle", data={**base, "matiere": "Latin"}).get_data(as_text=True)
     r = c.post("/epreuves/nouvelle", data={**base, "matiere": "Physique", "titre": ""})
     assert "<h1>Physique</h1>" in c.get(r.headers["Location"]).get_data(as_text=True)
+
+
+def test_dupliquer_epreuve(prof):
+    app, c, t, eid, code = prof
+    page = c.get(f"/epreuves/nouvelle?depuis={eid}").get_data(as_text=True)
+    assert "Copie d'une épreuve" in page and 'value="Contrôle"' in page
+    assert re.search(r'name="classes" value="\d+" checked', page) and re.search(r'name="tiers_temps" value="1" id="tiers_temps" checked', page)
+    autre = app.test_client()
+    inscrire(autre, "x@ecole.be")
+    assert autre.get(f"/epreuves/nouvelle?depuis={eid}").status_code == 404
+
+
+def test_export_banque_puis_import(prof):
+    from app import lire_markdown
+    app, c, t, eid, code = prof
+    bid = c.post("/banques", data={"csrf": t, "nom": "Été"}).headers["Location"].rsplit("/", 1)[1]
+    c.post(f"/banques/{bid}/questions/nouvelle", data={"csrf": t, "enonce": "Question 1 : lesquelles ?\r\n- [x] piège 2**3 __init__\r\n```\r\nx vaut {2 pts}",
+           "points": "1,5", "multiple": "1", "partiel": "1", "choix": ["a", "b", "c"], "correct": ["0", "2"]})
+    c.post(f"/banques/{bid}/questions/nouvelle", data={"csrf": t, "enonce": "Une seule ?", "points": "2",
+           "multiple": "1", "choix": ["oui", "non"], "correct": ["0"]})
+    r = c.get(f"/banques/{bid}/export.md")
+    assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"]
+    questions, erreurs = lire_markdown(r.get_data(as_text=True))
+    assert not erreurs and len(questions) == 2
+    q1, q2 = questions
+    assert q1["points"] == 1.5 and q1["multiple"] and q1["partiel"] and [x for _, x in q1["choix"]] == [1, 0, 1]
+    visible = q1["enonce"].replace("\u200b", "")
+    assert visible == "Question 1 : lesquelles ?\n- [x] piège 2**3 __init__\n```\nx vaut {2 pts}", visible
+    assert q2["multiple"] and not q2["partiel"] and q2["points"] == 2
+    autre = app.test_client()
+    inscrire(autre, "x@ecole.be")
+    assert autre.get(f"/banques/{bid}/export.md").status_code == 404

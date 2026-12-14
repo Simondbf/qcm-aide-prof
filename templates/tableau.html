@@ -2,6 +2,7 @@
 {% block titre %}Accueil{% endblock %}
 {% block contenu %}
 <h1>Bonjour {{ prof_nom }}</h1>
+<p class="discret">Nom, matières, mot de passe, mode clair ou sombre : dans <a href="{{ url_for('profil') }}">Mon profil</a>.</p>
 <ol class="etapes">
   <li class="carte {{ 'fait' if n.eleves }}"><span class="numero-etape" aria-hidden="true">1</span>
     <h2>Classes</h2>

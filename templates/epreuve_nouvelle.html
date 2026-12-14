@@ -3,6 +3,7 @@
 {% block contenu %}
 <p><a href="{{ url_for('epreuves.liste') }}">← Épreuves</a></p>
 <h1>Nouvelle épreuve en ligne</h1>
+{% if valeurs %}<p class="message">Copie d'une épreuve : ajuste les classes et les réglages, puis crée-la. Les questions seront retirées au hasard.</p>{% endif %}
 {% if not matieres %}
 <p class="message">Ajoute d'abord tes matières dans <a href="{{ url_for('profil') }}">ton profil</a>.</p>
 {% elif not banques or not classes %}
@@ -11,7 +12,7 @@
   {% if not banques and not classes %} et {% endif %}
   {% if not classes %}<a href="{{ url_for('classes') }}">une classe avec ses élèves</a>{% endif %}.</p>
 {% else %}
-{% set f = request.form %}
+{% set f = valeurs or request.form %}
 <form method="post" class="carte">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="champ">

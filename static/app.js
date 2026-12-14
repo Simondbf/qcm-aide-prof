@@ -78,6 +78,9 @@ if (suivi) {
 // Élève : enregistrement à chaque clic, compte à rebours, envoi automatique à la fin.
 const copie = document.getElementById('copie');
 if (copie) {
+  // Pas de copier-coller ni de menu clic droit sur la copie (vers une IA ou un traducteur).
+  // shortcut: n'empêche ni une capture d'écran ni une photo avec un autre appareil ; la surveillance en classe reste nécessaire.
+  for (const evt of ['copy', 'cut', 'paste', 'contextmenu', 'dragstart']) copie.addEventListener(evt, (e) => e.preventDefault());
   const etat = document.getElementById('sauvegarde');
   let envoyee = false;
   const enAttente = new Set(); // questions modifiées pas encore enregistrées (coupure réseau)

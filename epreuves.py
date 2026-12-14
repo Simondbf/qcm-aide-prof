@@ -12,6 +12,7 @@ import qrcode.image.svg
 from flask import (Blueprint, Response, abort, flash, redirect, render_template, request,
                    session, url_for)
 from markupsafe import Markup
+from werkzeug.datastructures import MultiDict
 
 from commun import a_moi, cle_fr, connecte, db, intitule
 
@@ -173,10 +174,7 @@ def nouvelle():
             with db():
                 if tt and f.get("tt_retenir") == "1":
                     db().execute("UPDATE profs SET tt_defaut = ? WHERE id = ?", (duree_tt, pid))
-                while True:  # code à 6 chiffres, unique
-                    code = f"{secrets.randbelow(10**6):06d}"
-                    if not db().execute("SELECT 1 FROM epreuves WHERE code = ?", (code,)).fetchone():
-                        break
+                code = nouveau_code_epreuve()
                 eid = db().execute(
                     "INSERT INTO epreuves (prof_id, banque_id, matiere, titre, nb_questions, duree, tiers_temps, duree_tt, "
                     "penalite, code, cree) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -184,7 +182,16 @@ def nouvelle():
                      int(f.get("penalite") == "1"), code, time.time())).lastrowid
                 db().executemany("INSERT INTO epreuve_classes VALUES (?, ?)", [(eid, c) for c in choisies])
             return redirect(url_for("epreuves.epreuve", eid=eid))
-    return render_template("epreuve_nouvelle.html", banques=banques, classes=classes, matieres=matieres,
+    valeurs = None
+    if request.method == "GET" and request.args.get("depuis", "").isdigit():
+        # « Dupliquer » : formulaire pré-rempli avec les réglages d'une épreuve, que le prof ajuste (classes, durée…).
+        e = a_moi("epreuves", int(request.args["depuis"]))
+        classes_e = [str(r[0]) for r in db().execute("SELECT classe_id FROM epreuve_classes WHERE epreuve_id = ?", (e["id"],))]
+        valeurs = MultiDict([("matiere", e["matiere"]), ("titre", e["titre"]), ("banque", str(e["banque_id"] or "")),
+                             ("nb_questions", str(e["nb_questions"])), ("duree", str(e["duree"] // 60)),
+                             ("duree_tt", str(e["duree_tt"] // 60 or "")), ("tiers_temps", "1" if e["tiers_temps"] else ""),
+                             ("penalite", "1" if e["penalite"] else "")] + [("classes", c) for c in classes_e])
+    return render_template("epreuve_nouvelle.html", banques=banques, classes=classes, matieres=matieres, valeurs=valeurs,
                            tt_defaut=prof["tt_defaut"] or "")
 
 
@@ -320,6 +327,13 @@ def ouvrir(eid):
                              (eid, r["eleve_id"], json.dumps(tirer(e["banque_id"], e["nb_questions"])), minutes * 60))
     flash(f"Ouvert pour {len(choisis)} élève(s), {minutes} min. Les réponses déjà données sont gardées.")
     return redirect(url_for("epreuves.epreuve", eid=eid))
+
+
+def nouveau_code_epreuve():
+    while True:  # code à 6 chiffres, unique
+        code = f"{secrets.randbelow(10**6):06d}"
+        if not db().execute("SELECT 1 FROM epreuves WHERE code = ?", (code,)).fetchone():
+            return code
 
 
 @bp.post("/epreuves/<int:eid>/nouveau-code")

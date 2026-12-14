@@ -5,7 +5,10 @@
 <p><a href="{{ url_for('banques') }}">← Banques</a></p>
 <h1>{{ banque.nom }}</h1>
 <p class="actions"><a class="bouton principal" href="{{ url_for('question', bid=banque.id) }}">Ajouter une question</a>
-  <a class="bouton" href="{{ url_for('importer', bid=banque.id) }}">Importer (Markdown, IA)</a></p>
+  <a class="bouton" href="{{ url_for('importer', bid=banque.id) }}">Importer (Markdown, IA)</a>
+  {% if questions %}<a class="bouton" href="{{ url_for('exporter_banque', bid=banque.id) }}" download>Exporter pour un collègue</a>{% endif %}</p>
+<p class="aide">« Exporter » donne un fichier à envoyer à un collègue (mail, WhatsApp…) : il l'importe dans une de ses banques.
+  Rien n'est partagé par le site, les élèves n'y ont donc jamais accès. Les images ne sont pas incluses.</p>
 
 {% for q in questions %}
 <article class="carte question">
