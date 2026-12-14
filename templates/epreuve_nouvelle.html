@@ -3,7 +3,9 @@
 {% block contenu %}
 <p><a href="{{ url_for('epreuves.liste') }}">← Épreuves</a></p>
 <h1>Nouvelle épreuve en ligne</h1>
-{% if not banques or not classes %}
+{% if not matieres %}
+<p class="message">Ajoute d'abord tes matières dans <a href="{{ url_for('profil') }}">ton profil</a>.</p>
+{% elif not banques or not classes %}
 <p class="message">Il faut d'abord
   {% if not banques %}<a href="{{ url_for('banques') }}">une banque avec des questions</a>{% endif %}
   {% if not banques and not classes %} et {% endif %}
@@ -13,8 +15,16 @@
 <form method="post" class="carte">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="champ">
-    <label for="titre">Titre de l'épreuve (vu par les élèves)</label>
-    <input id="titre" name="titre" required maxlength="150" value="{{ f.titre }}" autocomplete="off">
+    <label for="matiere">Matière</label>
+    <span id="matiere-aide" class="aide">Tes matières se règlent dans <a href="{{ url_for('profil') }}">ton profil</a>.</span>
+    <select id="matiere" name="matiere" required aria-describedby="matiere-aide">
+      {% for m in matieres %}<option {{ 'selected' if f.matiere == m }}>{{ m }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="champ">
+    <label for="titre">Thème ou chapitre (facultatif)</label>
+    <span id="titre-aide" class="aide">Les élèves verront « Matière · Thème », par exemple « Mathématiques · Les fractions ».</span>
+    <input id="titre" name="titre" maxlength="150" value="{{ f.titre }}" autocomplete="off" aria-describedby="titre-aide">
   </div>
   <div class="champ">
     <label for="banque">Banque de questions</label>
@@ -56,7 +66,7 @@
     <label><input type="checkbox" name="penalite" value="1" {{ 'checked' if f.penalite or not f }}>
       Retirer des points si l'élève quitte la page de l'épreuve</label>
     <p class="aide">La note baisse en proportion du temps passé ailleurs (5 min dehors sur 20 min = −25 %).
-      Les sorties de moins de 5 secondes (notification, clic à côté) ne comptent pas.
+      Ça compte dès la 1re seconde, notifications comprises : les élèves doivent mettre leur appareil en « Ne pas déranger » (c'est affiché avant le début).
       Tu pourras annuler la pénalité d'un élève dans les résultats.</p>
   </fieldset>
   <button type="submit" class="principal">Créer l'épreuve</button>

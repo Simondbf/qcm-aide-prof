@@ -1,4 +1,5 @@
 """Site QCM pour profs — étape 1 : comptes, classes, banques de questions."""
+import base64
 import hashlib
 import re
 import os
@@ -12,26 +13,35 @@ from datetime import timedelta
 
 from flask import (Flask, abort, flash, g, redirect, render_template, request,
                    send_from_directory, session, url_for)
+from markupsafe import Markup
 from werkzeug.datastructures import MultiDict
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import mail
-from commun import a_moi, connecte, db, effacer_images, question_a_moi
+from commun import a_moi, connecte, db, effacer_images, empreinte_mdp, intitule, question_a_moi
 
 DATA = Path(os.environ.get("QCM_DATA", Path(__file__).parent / "data"))
 IMAGES = DATA / "images"
 # Signatures des formats d'image acceptés (on ne se fie pas à l'extension envoyée).
 SIGNATURES = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"RIFF": "webp"}
 
+# Appliqué avant l'affichage (pas de flash blanc en mode sombre forcé) : seul script en ligne, autorisé par son empreinte.
+SCRIPT_THEME = ('try{document.querySelector(\'meta[name="color-scheme"]\').content='
+                'localStorage.getItem("theme")||"light dark"}catch(e){}')
+SCRIPT_THEME_HASH = "sha256-" + base64.b64encode(hashlib.sha256(SCRIPT_THEME.encode()).digest()).decode()
+
 AJOUTS = [("epreuves", "note_visible", "INTEGER NOT NULL DEFAULT 1"),
-          ("epreuves", "corrige", "INTEGER NOT NULL DEFAULT 0")]
+          ("epreuves", "corrige", "INTEGER NOT NULL DEFAULT 0"),
+          ("epreuves", "matiere", "TEXT NOT NULL DEFAULT ''"),
+          ("profs", "matieres", "TEXT NOT NULL DEFAULT ''")]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profs (
   id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, nom TEXT NOT NULL,
   mdp TEXT NOT NULL, prochain_numero INTEGER NOT NULL DEFAULT 1,
-  tt_defaut INTEGER NOT NULL DEFAULT 0);
+  tt_defaut INTEGER NOT NULL DEFAULT 0,
+  matieres TEXT NOT NULL DEFAULT ''); -- une par ligne, choisie à chaque épreuve
 CREATE TABLE IF NOT EXISTS classes (
   id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
   nom TEXT NOT NULL, UNIQUE (prof_id, nom));
@@ -60,7 +70,8 @@ CREATE TABLE IF NOT EXISTS epreuves (
   duree_tt INTEGER NOT NULL DEFAULT 0, penalite INTEGER NOT NULL DEFAULT 1, code TEXT UNIQUE NOT NULL,
   statut TEXT NOT NULL DEFAULT 'attente', debut REAL, fin REAL, cree REAL NOT NULL,
   code_retour TEXT, -- code à 4 chiffres, le même pour tous les élèves autorisés à revenir
-  note_visible INTEGER NOT NULL DEFAULT 1, corrige INTEGER NOT NULL DEFAULT 0);
+  note_visible INTEGER NOT NULL DEFAULT 1, corrige INTEGER NOT NULL DEFAULT 0,
+  matiere TEXT NOT NULL DEFAULT ''); -- titre = thème ou chapitre, facultatif
 CREATE TABLE IF NOT EXISTS epreuve_classes (
   epreuve_id INTEGER NOT NULL REFERENCES epreuves ON DELETE CASCADE,
   classe_id INTEGER NOT NULL REFERENCES classes ON DELETE CASCADE, PRIMARY KEY (epreuve_id, classe_id));
@@ -79,6 +90,16 @@ CREATE TABLE IF NOT EXISTS copies (
 FAUX_HASH = generate_password_hash(secrets.token_hex(8))
 MAX_CHOIX = 8  # au-delà, la ligne de cases ne tient plus sur la copie papier
 ECHECS_MAX, ECHECS_DUREE = 10, 15 * 60  # connexion bloquée 15 min après 10 échecs pour un même email
+
+
+def lire_matieres(texte):
+    """« Maths, Physique » -> ["Maths", "Physique"] (sans doublon, 10 au plus)."""
+    vues = {}
+    for m in re.split(r"[,;\n]", texte or ""):
+        m = " ".join(m.split())[:60]
+        if m and m.casefold() not in vues:
+            vues[m.casefold()] = m
+    return list(vues.values())[:10]
 
 
 def creer_app(data=DATA):
@@ -117,20 +138,28 @@ def creer_app(data=DATA):
     def entetes(r):
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+            f"default-src 'self'; script-src 'self' '{SCRIPT_THEME_HASH}'; img-src 'self' data:; style-src 'self'; "
             "frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
         r.headers["Referrer-Policy"] = "same-origin"  # le lien de réinitialisation ne fuit pas
         return r
 
-    def ouvrir_session(prof_id, nom):
+    def ouvrir_session(prof_id, nom, mdp_hash):
         session.clear()
         session.permanent = True
-        session.update(prof_id=prof_id, prof_nom=nom)
+        session.update(prof_id=prof_id, prof_nom=nom, mdp=empreinte_mdp(mdp_hash))
 
     @app.errorhandler(413)
     def trop_lourd(_):
         flash("Fichier trop lourd (5 Mo maximum). Réduis l'image et réessaie.")
         return redirect(request.referrer or url_for("accueil"))
+
+    @app.template_filter("intitule")
+    def filtre_intitule(e):
+        return intitule(e)
+
+    @app.template_filter("date")
+    def filtre_date(ts):
+        return time.strftime("%d/%m/%Y", time.localtime(ts))
 
     @app.template_filter("points")
     def filtre_points(n, unite=True):
@@ -140,7 +169,8 @@ def creer_app(data=DATA):
     @app.context_processor
     def contexte():
         session.setdefault("csrf", secrets.token_hex(16))
-        return {"csrf": session["csrf"], "prof_nom": session.get("prof_nom"), "max_choix": MAX_CHOIX}
+        return {"csrf": session["csrf"], "prof_nom": session.get("prof_nom"), "max_choix": MAX_CHOIX,
+                "script_theme": Markup(SCRIPT_THEME)}
 
     import epreuves
     app.register_blueprint(epreuves.bp)
@@ -148,26 +178,39 @@ def creer_app(data=DATA):
     # ---------- Comptes ----------
     @app.get("/")
     def accueil():
-        return redirect(url_for("banques" if "prof_id" in session else "connexion"))
+        return tableau() if "prof_id" in session else render_template("accueil.html")
+
+    @connecte
+    def tableau():
+        pid = session["prof_id"]
+        compte = lambda sql: db().execute(sql, (pid,)).fetchone()[0]
+        n = {"classes": compte("SELECT COUNT(*) FROM classes WHERE prof_id = ?"),
+             "eleves": compte("SELECT COUNT(*) FROM eleves e JOIN classes c ON c.id = e.classe_id WHERE c.prof_id = ?"),
+             "banques": compte("SELECT COUNT(*) FROM banques WHERE prof_id = ?"),
+             "questions": compte("SELECT COUNT(*) FROM questions q JOIN banques b ON b.id = q.banque_id WHERE b.prof_id = ?"),
+             "epreuves": compte("SELECT COUNT(*) FROM epreuves WHERE prof_id = ?")}
+        recentes = db().execute("SELECT * FROM epreuves WHERE prof_id = ? ORDER BY cree DESC LIMIT 5", (pid,)).fetchall()
+        return render_template("tableau.html", n=n, recentes=recentes, terminee=epreuves.terminee)
 
     @app.route("/inscription", methods=["GET", "POST"])
     def inscription():
         if request.method == "POST":
             email = request.form.get("email", "").strip().lower()
-            nom = request.form.get("nom", "").strip()
+            nom = " ".join(request.form.get("nom", "").split())[:100]
+            matieres = lire_matieres(request.form.get("matieres"))
             mdp = request.form.get("mdp", "")
-            if "@" not in email or not nom or len(mdp) < 8:
+            if "@" not in email or not nom or not matieres or len(mdp) < 8:
                 flash("Remplis tous les champs (mot de passe : 8 caractères minimum).")
             else:
                 try:
                     with db():
-                        cur = db().execute("INSERT INTO profs (email, nom, mdp) VALUES (?, ?, ?)",
-                                           (email, nom, generate_password_hash(mdp)))
+                        cur = db().execute("INSERT INTO profs (email, nom, mdp, matieres) VALUES (?, ?, ?, ?)",
+                                           (email, nom, generate_password_hash(mdp), "\n".join(matieres)))
                 except sqlite3.IntegrityError:
                     flash("Un compte existe déjà avec cet email.")
                 else:
-                    ouvrir_session(cur.lastrowid, nom)
-                    return redirect(url_for("banques"))
+                    ouvrir_session(cur.lastrowid, nom, db().execute("SELECT mdp FROM profs WHERE id = ?", (cur.lastrowid,)).fetchone()[0])
+                    return redirect(url_for("accueil"))
         return render_template("inscription.html")
 
     # shortcut: compteur d'échecs en mémoire (perdu au redémarrage, un seul processus) ; suffisant à cette échelle.
@@ -185,8 +228,8 @@ def creer_app(data=DATA):
             # Hash factice si l'email est inconnu : même temps de réponse, on ne révèle pas les comptes.
             if check_password_hash(p["mdp"] if p else FAUX_HASH, request.form.get("mdp", "")) and p:
                 echecs.pop(email, None)
-                ouvrir_session(p["id"], p["nom"])
-                return redirect(url_for("banques"))
+                ouvrir_session(p["id"], p["nom"], p["mdp"])
+                return redirect(url_for("accueil"))
             maintenant = time.time()
             echecs[email] = (n + 1, depuis) if maintenant - depuis < ECHECS_DUREE else (1, maintenant)
             flash("Email ou mot de passe incorrect.")
@@ -236,10 +279,41 @@ def creer_app(data=DATA):
                     db().execute("DELETE FROM reinitialisations WHERE prof_id = ?", (r["prof_id"],))
                 p = db().execute("SELECT * FROM profs WHERE id = ?", (r["prof_id"],)).fetchone()
                 echecs.pop(p["email"], None)
-                ouvrir_session(p["id"], p["nom"])
+                ouvrir_session(p["id"], p["nom"], p["mdp"])
                 flash("Mot de passe changé.")
-                return redirect(url_for("banques"))
+                return redirect(url_for("accueil"))
         return render_template("reinitialiser.html")
+
+    @app.route("/profil", methods=["GET", "POST"])
+    @connecte
+    def profil():
+        pid = session["prof_id"]
+        p = db().execute("SELECT * FROM profs WHERE id = ?", (pid,)).fetchone()
+        f = request.form
+        if request.method == "POST" and f.get("action") == "infos":
+            nom = " ".join(f.get("nom", "").split())[:100]
+            matieres = lire_matieres(f.get("matieres"))
+            if not nom or not matieres:
+                flash("Indique ton nom et au moins une matière.")
+            else:
+                with db():
+                    db().execute("UPDATE profs SET nom = ?, matieres = ? WHERE id = ?", (nom, "\n".join(matieres), pid))
+                session["prof_nom"] = nom
+                flash("Profil enregistré.")
+                return redirect(url_for("profil"))
+        elif request.method == "POST" and f.get("action") == "mdp":
+            if not check_password_hash(p["mdp"], f.get("actuel", "")):
+                flash("Mot de passe actuel incorrect.")
+            elif len(f.get("mdp", "")) < 8:
+                flash("Le nouveau mot de passe doit faire au moins 8 caractères.")
+            else:
+                nouveau = generate_password_hash(f["mdp"])
+                with db():
+                    db().execute("UPDATE profs SET mdp = ? WHERE id = ?", (nouveau, pid))
+                session["mdp"] = empreinte_mdp(nouveau)  # cet appareil reste connecté, les autres non
+                flash("Mot de passe changé. Tes autres appareils sont déconnectés.")
+                return redirect(url_for("profil"))
+        return render_template("profil.html", p=p)
 
     @app.post("/deconnexion")
     def deconnexion():

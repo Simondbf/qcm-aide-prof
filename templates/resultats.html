@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "macros.html" import detail %}
-{% block titre %}Résultats · {{ e.titre }}{% endblock %}
+{% block titre %}Résultats · {{ e|intitule }}{% endblock %}
 {% block contenu %}
-<p class="pas-imprime"><a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">← {{ e.titre }}</a></p>
-<h1>Résultats · {{ e.titre }}</h1>
+<p class="pas-imprime"><a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">← {{ e|intitule }}</a></p>
+<h1>Résultats · {{ e|intitule }}</h1>
 {% if not terminee %}<p class="message pas-imprime">L'épreuve n'est pas terminée : ces notes peuvent encore changer.</p>{% endif %}
 <p class="pas-imprime actions"><button type="button" class="imprimer">Imprimer</button>
   <a class="bouton" href="{{ url_for('epreuves.exporter', eid=e.id) }}" download>Exporter les notes (Excel / CSV)</a></p>

@@ -13,7 +13,7 @@ from flask import (Blueprint, Response, abort, flash, redirect, render_template,
                    session, url_for)
 from markupsafe import Markup
 
-from commun import a_moi, cle_fr, connecte, db
+from commun import a_moi, cle_fr, connecte, db, intitule
 
 bp = Blueprint("epreuves", __name__)
 GRACE = 10  # secondes acceptées après la fin du temps (réseau lent, envoi automatique)
@@ -149,7 +149,8 @@ def nouvelle():
     banques = db().execute("SELECT b.*, COUNT(q.id) AS n FROM banques b JOIN questions q ON q.banque_id = b.id "
                            "WHERE b.prof_id = ? GROUP BY b.id ORDER BY b.nom COLLATE FR", (pid,)).fetchall()
     classes = db().execute("SELECT * FROM classes WHERE prof_id = ? ORDER BY nom COLLATE FR", (pid,)).fetchall()
-    prof = db().execute("SELECT tt_defaut FROM profs WHERE id = ?", (pid,)).fetchone()
+    prof = db().execute("SELECT tt_defaut, matieres FROM profs WHERE id = ?", (pid,)).fetchone()
+    matieres = prof["matieres"].split("\n") if prof["matieres"] else []
     if request.method == "POST":
         f = request.form
         banque = next((b for b in banques if str(b["id"]) == f.get("banque")), None)
@@ -159,7 +160,8 @@ def nouvelle():
         tt = f.get("tiers_temps") == "1"
         duree_tt = entier(f, "duree_tt", 1, MINUTES_MAX) if tt else 0
         titre = " ".join(f.get("titre", "").split())[:150]
-        erreur = (not titre and "Donne un titre à l'épreuve."
+        matiere = f.get("matiere") if f.get("matiere") in matieres else None
+        erreur = (not matiere and "Choisis la matière."
                   or not banque and "Choisis une banque de questions."
                   or nb is None and f"Le nombre de questions doit être entre 1 et {banque['n']} (taille de la banque)."
                   or duree is None and f"La durée doit être entre 1 et {MINUTES_MAX} minutes."
@@ -176,13 +178,13 @@ def nouvelle():
                     if not db().execute("SELECT 1 FROM epreuves WHERE code = ?", (code,)).fetchone():
                         break
                 eid = db().execute(
-                    "INSERT INTO epreuves (prof_id, banque_id, titre, nb_questions, duree, tiers_temps, duree_tt, "
-                    "penalite, code, cree) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (pid, banque["id"], titre, nb, duree * 60, int(tt), duree_tt * 60,
+                    "INSERT INTO epreuves (prof_id, banque_id, matiere, titre, nb_questions, duree, tiers_temps, duree_tt, "
+                    "penalite, code, cree) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (pid, banque["id"], matiere, titre, nb, duree * 60, int(tt), duree_tt * 60,
                      int(f.get("penalite") == "1"), code, time.time())).lastrowid
                 db().executemany("INSERT INTO epreuve_classes VALUES (?, ?)", [(eid, c) for c in choisies])
             return redirect(url_for("epreuves.epreuve", eid=eid))
-    return render_template("epreuve_nouvelle.html", banques=banques, classes=classes,
+    return render_template("epreuve_nouvelle.html", banques=banques, classes=classes, matieres=matieres,
                            tt_defaut=prof["tt_defaut"] or "")
 
 
@@ -438,7 +440,7 @@ def exporter(eid):
             w.writerow([sur(r["classe"]), sur(r["nom"]), sur(r["prenom"]), r["numero"], "", "", "",
                         etat_eleve(e, r, maintenant)])
     # En-têtes HTTP en latin-1 : nom de fichier en ASCII seulement.
-    nom = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in e["titre"])[:60] or "notes"
+    nom = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in intitule(e))[:60] or "notes"
     return Response("\ufeff" + sortie.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{nom}.csv"'})
 

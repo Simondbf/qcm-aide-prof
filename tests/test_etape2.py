@@ -50,7 +50,7 @@ def prof(tmp_path):
     for i in range(5):
         c.post(f"/banques/{bid}/questions/nouvelle", data={"csrf": t, "enonce": f"Q{i}", "points": "2",
                "multiple": "0", "choix": ["juste", "faux1", "faux2"], "correct": ["0"]})
-    r = c.post("/epreuves/nouvelle", data={"csrf": t, "titre": "Contrôle", "banque": bid, "nb_questions": "3",
+    r = c.post("/epreuves/nouvelle", data={"csrf": t, "matiere": "Maths", "titre": "Contrôle", "banque": bid, "nb_questions": "3",
                "duree": "10", "classes": [cid], "tiers_temps": "1", "duree_tt": "5", "tt_retenir": "1",
                "penalite": "1"})
     eid = r.headers["Location"].rsplit("/", 1)[1]
@@ -392,3 +392,22 @@ def test_pas_de_reprise_ni_corrige_en_marge(prof, monkeypatch):
     # Corrigé ouvert : reprise refusée.
     c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "tous": "1", "minutes": "5"})
     assert copie_db(app, "Adam")["fin_perso"] is None
+
+
+def test_matieres_profil_et_intitule(prof):
+    app, c, t, eid, code = prof
+    assert "Maths · Contrôle" in app.test_client().get(f"/e/{code}").get_data(as_text=True)
+    # Profil : matières (sans doublon) et nom ; mauvais mot de passe actuel refusé.
+    c.post("/profil", data={"csrf": t, "action": "infos", "nom": "Simon", "matieres": "Maths, Physique ; maths"})
+    page = c.get("/epreuves/nouvelle").get_data(as_text=True)
+    assert "<option >Maths</option>" in page and "<option >Physique</option>" in page and page.count("<option >") == 2
+    assert "Mot de passe actuel incorrect" in c.post("/profil", data={"csrf": t, "action": "mdp", "actuel": "faux",
+                                                                     "mdp": "nouveaumdp1"}, follow_redirects=True).get_data(as_text=True)
+    c.post("/profil", data={"csrf": t, "action": "mdp", "actuel": "motdepasse1", "mdp": "nouveaumdp1"})
+    # Matière hors du profil refusée ; thème vide = juste la matière.
+    bid = re.search(r'value="(\d+)"', page).group(1)
+    cid = re.search(r'name="classes" value="(\d+)"', page).group(1)
+    base = {"csrf": t, "banque": bid, "nb_questions": "3", "duree": "10", "classes": [cid]}
+    assert "Choisis la matière" in c.post("/epreuves/nouvelle", data={**base, "matiere": "Latin"}).get_data(as_text=True)
+    r = c.post("/epreuves/nouvelle", data={**base, "matiere": "Physique", "titre": ""})
+    assert "<h1>Physique</h1>" in c.get(r.headers["Location"]).get_data(as_text=True)

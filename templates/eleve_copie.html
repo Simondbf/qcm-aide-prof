@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titre %}{{ e.titre }}{% endblock %}
+{% block titre %}{{ e|intitule }}{% endblock %}
 {% block contenu %}
 <div class="minuteur">
   <div class="anneau">
@@ -19,7 +19,7 @@
     {% endfor %}
   </nav>
 </div>
-<h1>{{ e.titre }}</h1>
+<h1>{{ e|intitule }}</h1>
 <p>Tu es : <strong>{{ moi }}</strong> <span class="discret">(pas toi ? appelle le prof)</span></p>
 <p class="discret">{{ questions|length }} question(s) · total {{ total|points }}. Tu peux revenir sur une question quand tu veux. Tes réponses sont enregistrées à chaque clic.
   À la fin du temps, ta copie est envoyée automatiquement.</p>

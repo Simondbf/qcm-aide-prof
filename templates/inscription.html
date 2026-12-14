@@ -5,8 +5,14 @@
   <h1>Créer un compte prof</h1>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="champ">
-    <label for="nom">Nom (affiché sur les épreuves)</label>
-    <input id="nom" name="nom" value="{{ request.form.nom }}" autocomplete="name" required maxlength="100" enterkeyhint="next">
+    <label for="nom">Ton nom</label>
+    <span id="nom-aide" class="aide">Pour toi seulement : les élèves ne le voient pas.</span>
+    <input id="nom" name="nom" value="{{ request.form.nom }}" autocomplete="name" required maxlength="100" enterkeyhint="next" aria-describedby="nom-aide">
+  </div>
+  <div class="champ">
+    <label for="matieres">Matière(s) que tu enseignes</label>
+    <span id="matieres-aide" class="aide">Séparées par des virgules (ex. Mathématiques, Physique). Affichée aux élèves sur chaque épreuve.</span>
+    <input id="matieres" name="matieres" value="{{ request.form.matieres }}" required maxlength="600" enterkeyhint="next" aria-describedby="matieres-aide">
   </div>
   <div class="champ">
     <label for="email">Email</label>

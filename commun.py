@@ -1,4 +1,6 @@
 """Outils partagés : base de données, contrôle d'accès, images."""
+import hashlib
+import time
 import re
 import sqlite3
 import unicodedata
@@ -30,7 +32,10 @@ def comparer_fr(a, b):
 def connecte(vue):
     @wraps(vue)
     def f(*a, **k):
-        if "prof_id" not in session:
+        p = "prof_id" in session and db().execute("SELECT mdp FROM profs WHERE id = ?", (session["prof_id"],)).fetchone()
+        # Mot de passe changé ailleurs (ou compte supprimé) : la session de cet appareil ne vaut plus.
+        if not p or session.get("mdp") != empreinte_mdp(p["mdp"]):
+            session.clear()
             return redirect(url_for("connexion"))
         return vue(*a, **k)
     return f
@@ -60,3 +65,14 @@ def effacer_images(noms):
                             "SELECT 1 FROM copies WHERE contenu LIKE ? LIMIT 1", (nom, f'%"{nom}"%')).fetchone()
         if not sert:
             (current_app.config["DATA"] / "images" / nom).unlink(missing_ok=True)
+
+
+def intitule(e):
+    """Ce que voient les élèves : « Matière · Thème », ou la date si les deux manquent."""
+    texte = " · ".join(x for x in (e["matiere"], e["titre"]) if x)
+    return texte or "Épreuve du " + time.strftime("%d/%m/%Y", time.localtime(e["cree"]))
+
+
+def empreinte_mdp(mdp_hash):
+    """Petite empreinte du hash du mot de passe, gardée en session : changer le mot de passe invalide les autres sessions."""
+    return hashlib.sha256(mdp_hash.encode()).hexdigest()[:16]

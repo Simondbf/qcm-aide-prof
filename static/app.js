@@ -217,3 +217,27 @@ for (const bouton of document.querySelectorAll('.copier')) {
     }
   });
 }
+
+// Thème clair / sombre forcé (profil) : stocké sur l'appareil, reflété dans <meta name="color-scheme">.
+{
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  const systeme = matchMedia("(prefers-color-scheme: dark)");
+  const choix = document.getElementById("choix-theme");
+  const lire = () => { try { return localStorage.getItem("theme") || ""; } catch { return ""; } };
+  const appliquer = (v) => { meta.content = v || "light dark"; };
+  addEventListener("storage", (e) => { if (e.key === "theme") { appliquer(e.newValue); cocher(); } });
+  function cocher() {
+    if (!choix) return;
+    choix.querySelector(`input[value="${lire()}"]`).checked = true;
+    choix.querySelector("[data-theme-systeme]").textContent = systeme.matches ? "sombre" : "clair";
+  }
+  if (choix) {
+    choix.hidden = false;
+    cocher();
+    systeme.addEventListener("change", cocher);
+    choix.addEventListener("change", (e) => {
+      try { e.target.value ? localStorage.setItem("theme", e.target.value) : localStorage.removeItem("theme"); } catch {}
+      appliquer(e.target.value);
+    });
+  }
+}

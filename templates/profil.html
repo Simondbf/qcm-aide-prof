@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block titre %}Mon profil{% endblock %}
+{% block contenu %}
+<h1>Mon profil</h1>
+<div class="grille-2">
+<form method="post" class="carte">
+  <h2>Mes informations</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="infos">
+  <p class="discret">Email : {{ p.email }}</p>
+  <div class="champ">
+    <label for="nom">Mon nom</label>
+    <span id="nom-aide" class="aide">Pour toi seulement : les élèves ne le voient pas.</span>
+    <input id="nom" name="nom" value="{{ p.nom }}" autocomplete="name" required maxlength="100" aria-describedby="nom-aide">
+  </div>
+  <div class="champ">
+    <label for="matieres">Mes matières</label>
+    <span id="matieres-aide" class="aide">Séparées par des virgules. Tu choisis la matière à chaque épreuve ; les élèves la voient.</span>
+    <input id="matieres" name="matieres" value="{{ p.matieres.replace('\n', ', ') }}" required maxlength="600" aria-describedby="matieres-aide">
+  </div>
+  <button type="submit" class="principal">Enregistrer</button>
+</form>
+<form method="post" class="carte">
+  <h2>Changer de mot de passe</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="mdp">
+  <input type="email" name="email" value="{{ p.email }}" autocomplete="username" hidden>
+  <div class="champ">
+    <label for="actuel">Mot de passe actuel</label>
+    <input type="password" id="actuel" name="actuel" autocomplete="current-password" required>
+  </div>
+  <div class="champ">
+    <label for="mdp">Nouveau mot de passe</label>
+    <span id="mdp-aide" class="aide">8 caractères minimum.</span>
+    <input type="password" id="mdp" name="mdp" autocomplete="new-password" minlength="8" required aria-describedby="mdp-aide">
+    <button type="button" class="lien voir-mdp" aria-pressed="false" aria-controls="mdp">Afficher le mot de passe</button>
+  </div>
+  <button type="submit">Changer le mot de passe</button>
+</form>
+</div>
+<fieldset class="carte" id="choix-theme" hidden>
+  <legend>Affichage sur cet appareil</legend>
+  <label><input type="radio" name="theme" value=""> Comme l'appareil (<span data-theme-systeme>clair</span> en ce moment)</label>
+  <label><input type="radio" name="theme" value="light"> Toujours clair</label>
+  <label><input type="radio" name="theme" value="dark"> Toujours sombre</label>
+</fieldset>
+{% endblock %}

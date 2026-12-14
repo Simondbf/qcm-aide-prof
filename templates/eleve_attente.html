@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block titre %}En attente · {{ e.titre }}{% endblock %}
+{% block titre %}En attente · {{ e|intitule }}{% endblock %}
 {% block tete %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endblock %}
 {% block contenu %}
 <div class="carte etroit centre" id="attente" data-etat="{{ url_for('epreuves.etat', code=e.code) }}">
-  <h1>{{ e.titre }}</h1>
+  <h1>{{ e|intitule }}</h1>
   <p>Tu es : <strong>{{ moi }}</strong> <span class="discret">(pas toi ? appelle le prof)</span></p>
   {% if e.penalite %}
   <p class="message"><strong>Avant de commencer : mets ton appareil en « Ne pas déranger »</strong> et ferme les autres onglets.

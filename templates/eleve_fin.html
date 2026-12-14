@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "macros.html" import detail %}
-{% block titre %}{{ e.titre }}{% endblock %}
+{% block titre %}{{ e|intitule }}{% endblock %}
 {% block contenu %}
 <div class="carte etroit centre">
-  <h1>{{ e.titre }}</h1>
+  <h1>{{ e|intitule }}</h1>
   <p>{{ message }}</p>
   {% if b and e.note_visible %}
   <p class="note-finale">Ta note : <strong>{{ b.note|points(False) }} / {{ b.total|points(False) }}</strong>

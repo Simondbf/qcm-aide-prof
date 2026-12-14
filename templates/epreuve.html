@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "macros.html" import supprimer with context %}
-{% block titre %}{{ e.titre }}{% endblock %}
+{% block titre %}{{ e|intitule }}{% endblock %}
 {% block contenu %}
 <p><a href="{{ url_for('epreuves.liste') }}">← Épreuves</a></p>
-<h1>{{ e.titre }}</h1>
+<h1>{{ e|intitule }}</h1>
 <p class="discret">{{ e.nb_questions }} question(s) · {{ (e.duree // 60) }} min
   {% if e.tiers_temps %} · tiers-temps : +{{ e.duree_tt // 60 }} min{% endif %}</p>
 
@@ -87,6 +87,6 @@
 {% endif %}
 
 <div class="zone-danger">
-  {{ supprimer("ep" ~ e.id, url_for('epreuves.supprimer', eid=e.id), "Supprimer l'épreuve « " ~ e.titre ~ " » et toutes ses copies ?", "Supprimer l'épreuve") }}
+  {{ supprimer("ep" ~ e.id, url_for('epreuves.supprimer', eid=e.id), "Supprimer l'épreuve « " ~ e|intitule ~ " » et toutes ses copies ?", "Supprimer l'épreuve") }}
 </div>
 {% endblock %}

@@ -3,23 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>{{ script_theme }}</script>
   <title>{% block titre %}QCM{% endblock %} · QCM profs</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block tete %}{% endblock %}
   <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
 <body>
-  {% if prof_nom and not eleve %}
+  {% if not eleve %}
   <header class="barre">
+    <a class="marque" href="{{ url_for('accueil') }}"><span class="logo" aria-hidden="true">Q</span> QCM profs</a>
+    {% if prof_nom %}
     <nav aria-label="Menu">
-      <a href="{{ url_for('banques') }}" {% if request.endpoint in ('banques', 'banque', 'question') %}aria-current="page"{% endif %}>Banques de questions</a>
-      <a href="{{ url_for('epreuves.liste') }}" {% if request.blueprint == 'epreuves' %}aria-current="page"{% endif %}>Épreuves</a>
+      <a href="{{ url_for('accueil') }}" {% if request.endpoint == 'accueil' %}aria-current="page"{% endif %}>Accueil</a>
       <a href="{{ url_for('classes') }}" {% if request.endpoint in ('classes', 'classe') %}aria-current="page"{% endif %}>Classes</a>
+      <a href="{{ url_for('banques') }}" {% if request.endpoint in ('banques', 'banque', 'question', 'importer') %}aria-current="page"{% endif %}>Questions</a>
+      <a href="{{ url_for('epreuves.liste') }}" {% if request.blueprint == 'epreuves' %}aria-current="page"{% endif %}>Épreuves</a>
     </nav>
-    <form method="post" action="{{ url_for('deconnexion') }}">
+    <form method="post" action="{{ url_for('deconnexion') }}" class="compte">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <span>{{ prof_nom }}</span> <button type="submit" class="lien">Se déconnecter</button>
+      <a href="{{ url_for('profil') }}" {% if request.endpoint == 'profil' %}aria-current="page"{% endif %}>{{ prof_nom }}</a>
+      <button type="submit" class="lien">Se déconnecter</button>
     </form>
+    {% else %}
+    <div class="compte">
+      <a class="bouton" href="{{ url_for('epreuves.rejoindre') }}">Rejoindre</a>
+      <a href="{{ url_for('connexion') }}">Se connecter</a>
+      <a class="bouton principal" href="{{ url_for('inscription') }}">Créer un compte</a>
+    </div>
+    {% endif %}
   </header>
   {% endif %}
   <main>

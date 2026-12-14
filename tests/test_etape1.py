@@ -24,7 +24,7 @@ def csrf(client, url="/connexion"):
 
 def inscrire(client, email):
     t = csrf(client, "/inscription")
-    return client.post("/inscription", data={"csrf": t, "email": email, "nom": "Prof", "mdp": "motdepasse1"})
+    return client.post("/inscription", data={"csrf": t, "email": email, "nom": "Prof", "matieres": "Maths", "mdp": "motdepasse1"})
 
 
 def test_lire_liste():
@@ -128,3 +128,15 @@ def test_blocage_apres_10_echecs(client):
         client.post("/connexion", data={"csrf": t, "email": "a@ecole.be", "mdp": "faux"})
     r = client.post("/connexion", data={"csrf": t, "email": "a@ecole.be", "mdp": "motdepasse1"})
     assert "Trop d" in r.get_data(as_text=True)
+
+
+def test_changer_mdp_deconnecte_les_autres_appareils(client):
+    inscrire(client, "a@ecole.be")
+    autre = client.application.test_client()
+    t2 = csrf(autre, "/connexion")
+    autre.post("/connexion", data={"csrf": t2, "email": "a@ecole.be", "mdp": "motdepasse1"})
+    assert autre.get("/banques").status_code == 200
+    client.post("/profil", data={"csrf": csrf(client, "/profil"), "action": "mdp", "actuel": "motdepasse1", "mdp": "nouveau-mdp-1"})
+    assert client.get("/banques").status_code == 200  # cet appareil reste connecté
+    assert autre.get("/banques").status_code == 302   # l'autre est déconnecté
+    assert "Créer mon compte prof" in autre.get("/").get_data(as_text=True)  # page publique
