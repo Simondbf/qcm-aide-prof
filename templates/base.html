@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titre %}QCM{% endblock %} · QCM profs</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block tete %}{% endblock %}
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+  {% if prof_nom and not eleve %}
+  <header class="barre">
+    <nav aria-label="Menu">
+      <a href="{{ url_for('banques') }}" {% if request.endpoint in ('banques', 'banque', 'question') %}aria-current="page"{% endif %}>Banques de questions</a>
+      <a href="{{ url_for('epreuves.liste') }}" {% if request.blueprint == 'epreuves' %}aria-current="page"{% endif %}>Épreuves</a>
+      <a href="{{ url_for('classes') }}" {% if request.endpoint in ('classes', 'classe') %}aria-current="page"{% endif %}>Classes</a>
+    </nav>
+    <form method="post" action="{{ url_for('deconnexion') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <span>{{ prof_nom }}</span> <button type="submit" class="lien">Se déconnecter</button>
+    </form>
+  </header>
+  {% endif %}
+  <main>
+    {% for m in get_flashed_messages() %}<p class="message" role="status" tabindex="-1" {{ 'autofocus' if loop.first }}>{{ m }}</p>{% endfor %}
+    {% block contenu %}{% endblock %}
+  </main>
+</body>
+</html>

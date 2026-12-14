@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titre %}Résultats · {{ e.titre }}{% endblock %}
+{% block contenu %}
+<p class="pas-imprime"><a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">← {{ e.titre }}</a></p>
+<h1>Résultats · {{ e.titre }}</h1>
+{% if not terminee %}<p class="message pas-imprime">L'épreuve n'est pas terminée : ces notes peuvent encore changer.</p>{% endif %}
+<p class="pas-imprime"><button type="button" class="imprimer">Imprimer</button></p>
+
+{% for classe, groupe in groupes %}
+<h2>{{ classe }}</h2>
+<div class="defile">
+<table>
+  <thead><tr><th scope="col">Élève</th><th scope="col">Note</th><th scope="col">Sur 20</th><th scope="col">Détail</th></tr></thead>
+  <tbody>
+  {% for l in groupe %}
+    <tr>
+      <td>{{ l.r.nom }} {{ l.r.prenom }}{% if l.r.tiers_temps %} <span class="badge" title="Tiers-temps">TT</span>{% endif %}</td>
+      {% if l.b %}
+      <td class="numero">{{ l.b.note|points(False) }} / {{ l.b.total|points(False) }}</td>
+      <td class="numero">{{ ((l.b.note / l.b.total * 20)|round(1))|points(False) if l.b.total else "–" }}</td>
+      <td>
+        <details>
+          <summary>{{ l.b.repondues }}/{{ l.b.detail|length }} répondues{% if not l.r.rendue %} · non rendue{% endif %}</summary>
+          <ol class="detail">
+          {% for q in l.b.detail %}
+            <li>
+              <p class="enonce">{{ q.enonce }} <strong>{{ q.obtenu|points(False) }} / {{ q.points|points }}</strong></p>
+              <ul class="choix">
+              {% for c in q.choix %}
+                <li class="{{ 'juste' if c.correct }}">
+                  {{ "☒" if loop.index0 in q.coches else "☐" }} {{ c.texte }}
+                  {% if c.correct %}<span class="visuellement-cache">(bonne réponse)</span> ✔{% endif %}
+                  {% if loop.index0 in q.coches %}<span class="visuellement-cache">(cochée par l'élève)</span>{% endif %}
+                </li>
+              {% endfor %}
+              </ul>
+            </li>
+          {% endfor %}
+          </ol>
+        </details>
+      </td>
+      {% else %}
+      <td colspan="3" class="discret">absent</td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endfor %}
+{% endblock %}

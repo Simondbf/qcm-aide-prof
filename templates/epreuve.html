@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "macros.html" import supprimer with context %}
+{% block titre %}{{ e.titre }}{% endblock %}
+{% block contenu %}
+<p><a href="{{ url_for('epreuves.liste') }}">← Épreuves</a></p>
+<h1>{{ e.titre }}</h1>
+<p class="discret">{{ e.nb_questions }} question(s) · {{ (e.duree // 60) }} min
+  {% if e.tiers_temps %} · tiers-temps : +{{ e.duree_tt // 60 }} min{% endif %}</p>
+
+{% if not terminee %}
+<section class="carte rejoindre" aria-labelledby="titre-rejoindre">
+  <h2 id="titre-rejoindre">Pour rejoindre</h2>
+  <div class="qr">{{ qr }}</div>
+  <div>
+    <p>Code : <strong class="code">{{ e.code[:3] }} {{ e.code[3:] }}</strong></p>
+    <p class="discret">ou l'adresse <a href="{{ lien }}">{{ lien }}</a></p>
+  </div>
+</section>
+{% endif %}
+
+<div class="actions">
+  {% if not e.debut %}
+  <form method="post" action="{{ url_for('epreuves.lancer', eid=e.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="principal">Lancer l'épreuve maintenant</button>
+  </form>
+  {% elif not terminee %}
+  <form method="post" action="{{ url_for('epreuves.terminer', eid=e.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Terminer maintenant (ferme toutes les copies)</button>
+  </form>
+  {% endif %}
+  <a class="bouton" href="{{ url_for('epreuves.resultats', eid=e.id) }}">Résultats</a>
+</div>
+
+<div id="suivi" data-suivi="{{ url_for('epreuves.suivi', eid=e.id) }}" aria-live="off">
+  {% include "_suivi.html" %}
+</div>
+
+<div class="zone-danger">
+  {{ supprimer("ep" ~ e.id, url_for('epreuves.supprimer', eid=e.id), "Supprimer l'épreuve « " ~ e.titre ~ " » et toutes ses copies ?", "Supprimer l'épreuve") }}
+</div>
+{% endblock %}

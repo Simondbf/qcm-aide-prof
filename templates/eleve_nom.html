@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titre %}{{ e.titre }}{% endblock %}
+{% block contenu %}
+<form method="post" class="carte etroit">
+  <h1>{{ e.titre }}</h1>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="eleve">Ton nom</label>
+    <span id="eleve-aide" class="aide">Cherche ta classe, puis ton nom. Un nom grisé est déjà pris.</span>
+    <select id="eleve" name="eleve" required aria-describedby="eleve-aide">
+      <option value="">— Choisis ton nom —</option>
+      {% for classe, eleves in classes.items() %}
+      <optgroup label="{{ classe }}">
+        {% for r in eleves %}
+        <option value="{{ r.eleve_id }}" {{ 'disabled' if r.jeton and not r.reconnexion }}>{{ r.nom }} {{ r.prenom }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+  </div>
+  {% if e.tiers_temps %}
+  <div class="champ">
+    <label><input type="checkbox" name="tiers_temps" value="1"> J'ai droit au tiers-temps (+{{ e.duree_tt // 60 }} min)</label>
+  </div>
+  {% endif %}
+  <button type="submit" class="principal">C'est moi, entrer</button>
+</form>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titre %}Connexion{% endblock %}
+{% block contenu %}
+<form method="post" class="carte etroit">
+  <h1>Connexion</h1>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="email">Email</label>
+    <input type="email" id="email" name="email" value="{{ request.form.email }}" autocomplete="username" spellcheck="false" required enterkeyhint="next">
+  </div>
+  <div class="champ">
+    <label for="mdp">Mot de passe</label>
+    <input type="password" id="mdp" name="mdp" autocomplete="current-password" required enterkeyhint="done">
+    <button type="button" class="lien voir-mdp" aria-pressed="false" aria-controls="mdp">Afficher le mot de passe</button>
+  </div>
+  <p><a href="{{ url_for('mdp_oublie') }}">Mot de passe oublié ?</a></p>
+  <button type="submit" class="principal">Se connecter</button>
+  <p>Pas encore de compte ? <a href="{{ url_for('inscription') }}">Créer un compte</a></p>
+  <p>Élève ? <a href="{{ url_for('epreuves.rejoindre') }}">Rejoindre une épreuve avec un code</a></p>
+</form>
+{% endblock %}

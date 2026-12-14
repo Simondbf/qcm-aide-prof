@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titre %}En attente · {{ e.titre }}{% endblock %}
+{% block tete %}<meta http-equiv="refresh" content="3">{% endblock %}
+{% block contenu %}
+<div class="carte etroit centre">
+  <h1>{{ e.titre }}</h1>
+  <p>Tu es bien inscrit·e. L'épreuve commence quand le prof la lance : cette page s'ouvrira toute seule.</p>
+  <p class="discret">{{ e.nb_questions }} question(s) · {{ e.duree // 60 }} min</p>
+</div>
+{% endblock %}

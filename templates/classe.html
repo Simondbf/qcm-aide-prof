@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "macros.html" import supprimer with context %}
+{% block titre %}{{ classe.nom }}{% endblock %}
+{% block contenu %}
+<p class="pas-imprime"><a href="{{ url_for('classes') }}">← Classes</a></p>
+<h1>Classe {{ classe.nom }}</h1>
+
+{% if eleves %}
+<p class="pas-imprime">Chaque élève garde son numéro pour toutes les épreuves papier.
+  <button type="button" class="imprimer">Imprimer la liste des numéros</button></p>
+<div class="defile">
+<table>
+  <thead><tr><th scope="col">N°</th><th scope="col">Nom</th><th scope="col">Prénom</th><th scope="col" class="pas-imprime"><span class="visuellement-cache">Actions</span></th></tr></thead>
+  <tbody>
+  {% for e in eleves %}
+    <tr>
+      <td class="numero">{{ e.numero }}</td><td>{{ e.nom }}</td><td>{{ e.prenom }}</td>
+      <td class="pas-imprime">{{ supprimer("e" ~ e.id, url_for('supprimer_eleve', eid=e.id), "Supprimer " ~ e.prenom ~ " " ~ e.nom ~ " (n° " ~ e.numero ~ ") ?", nom=e.prenom ~ " " ~ e.nom) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>Aucun élève dans cette classe.</p>
+{% endif %}
+
+<form method="post" class="carte pas-imprime">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="liste">Ajouter des élèves</label>
+    <span id="liste-aide" class="aide">Un élève par ligne : « Nom ; Prénom ». Tu peux aussi copier deux colonnes (Nom, Prénom) depuis Excel ou un tableur et les coller ici. Un numéro est attribué automatiquement.</span>
+    <textarea id="liste" name="liste" rows="8" required aria-describedby="liste-aide" placeholder="Dupont ; Marie&#10;Martin ; Léo">{{ liste }}</textarea>
+  </div>
+  <button type="submit" class="principal">Ajouter</button>
+</form>
+
+<div class="pas-imprime zone-danger">
+  {{ supprimer("c" ~ classe.id, url_for('supprimer_classe', cid=classe.id), "Supprimer la classe " ~ classe.nom ~ " et ses " ~ eleves|length ~ " élève(s) ?", "Supprimer la classe") }}
+</div>
+{% endblock %}

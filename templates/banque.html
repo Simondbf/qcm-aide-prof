@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "macros.html" import supprimer with context %}
+{% block titre %}{{ banque.nom }}{% endblock %}
+{% block contenu %}
+<p><a href="{{ url_for('banques') }}">← Banques</a></p>
+<h1>{{ banque.nom }}</h1>
+<p><a class="bouton principal" href="{{ url_for('question', bid=banque.id) }}">Ajouter une question</a></p>
+
+{% for q in questions %}
+<article class="carte question">
+  <header>
+    <h2>Question {{ loop.index }}</h2>
+    <span class="bareme">{{ q.points|points }}</span>
+  </header>
+  <p class="enonce">{{ q.enonce }}</p>
+  {% if q.image %}<img src="{{ url_for('image', nom=q.image) }}" alt="Image de la question {{ loop.index }}" class="vignette">{% endif %}
+  <p class="discret">{% if q.multiple %}Plusieurs bonnes réponses · {{ "points partiels" if q.partiel else "tout juste ou 0" }}{% else %}Une seule bonne réponse{% endif %}</p>
+  <ul class="choix">
+    {% for c in choix[q.id] %}<li class="{{ 'juste' if c.correct }}">{% if c.correct %}<span role="img" aria-label="Bonne réponse">✔</span> {% endif %}{{ c.texte }}</li>{% endfor %}
+  </ul>
+  <div class="actions">
+    <a class="bouton" href="{{ url_for('question', qid=q.id) }}" aria-label="Modifier la question {{ loop.index }}">Modifier</a>
+    {{ supprimer("q" ~ q.id, url_for('supprimer_question', qid=q.id), "Supprimer la question " ~ loop.index ~ " (« " ~ q.enonce|truncate(60) ~ " ») ?", nom="la question " ~ loop.index) }}
+  </div>
+</article>
+{% else %}
+<p>Aucune question dans cette banque.</p>
+{% endfor %}
+
+<div class="zone-danger">
+  {{ supprimer("b" ~ banque.id, url_for('supprimer_banque', bid=banque.id), "Supprimer la banque « " ~ banque.nom ~ " » et ses " ~ questions|length ~ " question(s) ?", "Supprimer la banque") }}
+</div>
+{% endblock %}

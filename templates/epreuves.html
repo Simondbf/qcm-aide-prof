@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titre %}Épreuves{% endblock %}
+{% block contenu %}
+<h1>Épreuves en ligne</h1>
+<p><a class="bouton principal" href="{{ url_for('epreuves.nouvelle') }}">Nouvelle épreuve</a></p>
+{% if epreuves %}
+<ul class="liste">
+  {% for e in epreuves %}
+  <li>
+    <a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">{{ e.titre }}</a>
+    <span class="discret">
+      {% if terminee(e) %}terminée{% elif e.debut %}en cours{% else %}en attente · code {{ e.code }}{% endif %}
+      · {{ e.n }} copie(s)
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>Aucune épreuve pour l'instant.</p>
+{% endif %}
+{% endblock %}

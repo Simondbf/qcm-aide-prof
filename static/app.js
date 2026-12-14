@@ -1,0 +1,105 @@
+// Boutons commandfor/command (boîtes de confirmation) : petit remplaçant local pour les navigateurs qui ne
+// les gèrent pas encore (pas de script venu d'un autre site).
+if (!('commandForElement' in HTMLButtonElement.prototype)) {
+  document.addEventListener('click', (e) => {
+    const bouton = e.target.closest('button[commandfor]');
+    const cible = bouton && document.getElementById(bouton.getAttribute('commandfor'));
+    if (!cible) return;
+    const commande = bouton.getAttribute('command');
+    if (commande === 'show-modal') cible.showModal();
+    else if (commande === 'close') cible.close();
+  });
+}
+
+// Afficher / masquer le mot de passe.
+for (const bouton of document.querySelectorAll('.voir-mdp')) {
+  bouton.addEventListener('click', () => {
+    const champ = document.getElementById(bouton.getAttribute('aria-controls'));
+    const visible = champ.type === 'password';
+    champ.type = visible ? 'text' : 'password';
+    bouton.setAttribute('aria-pressed', String(visible));
+    bouton.textContent = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe';
+  });
+}
+
+// Imprimer la liste des numéros.
+for (const bouton of document.querySelectorAll('.imprimer')) {
+  bouton.addEventListener('click', () => window.print());
+}
+
+// Ajouter une ligne de réponse : on recopie la dernière ligne, vidée, avec le bon numéro.
+const ajout = document.getElementById('ajout-choix');
+if (ajout) {
+  const liste = document.getElementById('lignes-choix');
+  ajout.addEventListener('click', () => {
+    if (liste.children.length >= Number(ajout.dataset.max)) return;
+    const ligne = liste.lastElementChild.cloneNode(true);
+    const index = liste.children.length;
+    const texte = ligne.querySelector('input[name=choix]');
+    const juste = ligne.querySelector('input[name=correct]');
+    texte.value = '';
+    texte.setAttribute('aria-label', `Réponse ${index + 1}`);
+    juste.checked = false;
+    juste.value = String(index);
+    juste.setAttribute('aria-label', `Réponse ${index + 1} : bonne réponse`);
+    liste.append(ligne);
+    texte.focus();
+  });
+}
+
+// Garder aria-invalid en phase avec :user-invalid (lecteurs d'écran).
+const synchro = (el) => {
+  if (!el.matches?.('input, select, textarea')) return;
+  const invalide = el.matches(':user-invalid');
+  el.setAttribute('aria-invalid', String(invalide));
+  const idErreur = el.dataset.error;
+  if (!idErreur) return;
+  const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== idErreur);
+  if (invalide) ids.push(idErreur);
+  if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+  else el.removeAttribute('aria-describedby');
+};
+document.querySelectorAll('input, select, textarea').forEach(synchro);
+document.addEventListener('blur', (e) => synchro(e.target), true);
+document.addEventListener('input', (e) => synchro(e.target));
+document.addEventListener('change', (e) => synchro(e.target), true);
+document.addEventListener('invalid', (e) => synchro(e.target), true);
+
+// Prof : suivi des élèves rafraîchi toutes les 3 secondes.
+const suivi = document.querySelector('[data-suivi]');
+if (suivi) {
+  setInterval(async () => {
+    if (suivi.contains(document.activeElement)) return; // ne pas arracher le focus d'un bouton
+    const r = await fetch(suivi.dataset.suivi, { credentials: 'same-origin' }).catch(() => null);
+    if (r?.ok) suivi.innerHTML = await r.text();
+  }, 3000);
+}
+
+// Élève : enregistrement à chaque clic, compte à rebours, envoi automatique à la fin.
+const copie = document.getElementById('copie');
+if (copie) {
+  const etat = document.getElementById('sauvegarde');
+  let envoyee = false;
+  const sauver = async () => {
+    etat.textContent = 'Enregistrement…';
+    const r = await fetch(copie.dataset.enregistrer, { method: 'POST', body: new FormData(copie) }).catch(() => null);
+    if (r?.status === 409) location.reload(); // copie fermée (temps écoulé ou épreuve terminée)
+    etat.textContent = r?.ok ? 'Réponses enregistrées ✓' : 'Pas de connexion : tes réponses seront envoyées au prochain clic.';
+  };
+  copie.addEventListener('change', sauver);
+  copie.addEventListener('submit', () => { envoyee = true; });
+
+  const minuteur = document.getElementById('minuteur');
+  const fin = Date.now() + Number(minuteur.dataset.restant) * 1000;
+  const tic = () => {
+    const reste = Math.max(0, Math.round((fin - Date.now()) / 1000));
+    minuteur.textContent = `${Math.floor(reste / 60)} min ${String(reste % 60).padStart(2, '0')} s`;
+    minuteur.closest('.minuteur').classList.toggle('bientot', reste <= 60);
+    if (reste === 0 && !envoyee) {
+      envoyee = true;
+      copie.requestSubmit();
+    }
+  };
+  tic();
+  setInterval(tic, 1000);
+}

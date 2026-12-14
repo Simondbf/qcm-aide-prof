@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titre %}Nouvelle épreuve{% endblock %}
+{% block contenu %}
+<p><a href="{{ url_for('epreuves.liste') }}">← Épreuves</a></p>
+<h1>Nouvelle épreuve en ligne</h1>
+{% if not banques or not classes %}
+<p class="message">Il faut d'abord
+  {% if not banques %}<a href="{{ url_for('banques') }}">une banque avec des questions</a>{% endif %}
+  {% if not banques and not classes %} et {% endif %}
+  {% if not classes %}<a href="{{ url_for('classes') }}">une classe avec ses élèves</a>{% endif %}.</p>
+{% else %}
+{% set f = request.form %}
+<form method="post" class="carte">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="titre">Titre de l'épreuve (vu par les élèves)</label>
+    <input id="titre" name="titre" required maxlength="150" value="{{ f.titre }}" autocomplete="off">
+  </div>
+  <div class="champ">
+    <label for="banque">Banque de questions</label>
+    <select id="banque" name="banque" required>
+      {% for b in banques %}<option value="{{ b.id }}" {{ 'selected' if f.banque == b.id|string }}>{{ b.nom }} ({{ b.n }} questions)</option>{% endfor %}
+    </select>
+  </div>
+  <div class="champ">
+    <label for="nb_questions">Nombre de questions par élève</label>
+    <span id="nb-aide" class="aide">Tirées au hasard dans la banque, différentes d'un élève à l'autre si la banque en contient plus.</span>
+    <input id="nb_questions" name="nb_questions" type="text" inputmode="numeric" pattern="[0-9]+" required size="4"
+           value="{{ f.nb_questions or banques[0].n }}" aria-describedby="nb-aide">
+  </div>
+  <div class="champ">
+    <label for="duree">Durée (minutes)</label>
+    <span id="duree-aide" class="aide">Le compte à rebours part quand tu lances l'épreuve. À la fin, les copies sont envoyées ; les questions sans réponse valent 0.</span>
+    <input id="duree" name="duree" type="text" inputmode="numeric" pattern="[0-9]+" required size="4"
+           value="{{ f.duree or 20 }}" aria-describedby="duree-aide">
+  </div>
+  <fieldset>
+    <legend>Classes concernées</legend>
+    {% for c in classes %}
+    <label><input type="checkbox" name="classes" value="{{ c.id }}" {{ 'checked' if c.id|string in f.getlist('classes') }}> {{ c.nom }}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset>
+    <legend>Tiers-temps</legend>
+    <label><input type="checkbox" name="tiers_temps" value="1" id="tiers_temps" {{ 'checked' if f.tiers_temps }}>
+      Proposer le tiers-temps (l'élève concerné le coche lui-même en entrant)</label>
+    <div class="si-tt">
+      <label for="duree_tt">Temps supplémentaire (minutes)</label>
+      <input id="duree_tt" name="duree_tt" type="text" inputmode="numeric" pattern="[0-9]+" size="4"
+             value="{{ f.duree_tt or tt_defaut }}">
+      <label><input type="checkbox" name="tt_retenir" value="1"> Garder cette valeur par défaut</label>
+    </div>
+  </fieldset>
+  <button type="submit" class="principal">Créer l'épreuve</button>
+</form>
+{% endif %}
+{% endblock %}

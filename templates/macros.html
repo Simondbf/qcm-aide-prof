@@ -1,0 +1,13 @@
+{% macro supprimer(id, url, message, texte="Supprimer", nom=none) %}
+<button type="button" class="danger" commandfor="sup-{{ id }}" command="show-modal"{% if nom %} aria-label="{{ texte }} {{ nom }}"{% endif %}>{{ texte }}</button>
+<dialog id="sup-{{ id }}" aria-labelledby="sup-{{ id }}-titre">
+  <form method="post" action="{{ url }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p id="sup-{{ id }}-titre">{{ message }}</p>
+    <div class="actions">
+      <button type="button" commandfor="sup-{{ id }}" command="close">Annuler</button>
+      <button type="submit" class="danger">Supprimer définitivement</button>
+    </div>
+  </form>
+</dialog>
+{% endmacro %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block titre %}Nouveau mot de passe{% endblock %}
+{% block contenu %}
+<form method="post" class="carte etroit">
+  <h1>Nouveau mot de passe</h1>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="mdp">Nouveau mot de passe</label>
+    <span id="mdp-aide" class="aide">8 caractères minimum.</span>
+    <input type="password" id="mdp" name="mdp" autocomplete="new-password" minlength="8" required
+           aria-describedby="mdp-aide" data-error="mdp-erreur" enterkeyhint="done">
+    <div id="mdp-erreur" class="erreur"><span role="img" aria-label="Erreur">⚠</span> Le mot de passe doit faire au moins 8 caractères.</div>
+    <button type="button" class="lien voir-mdp" aria-pressed="false" aria-controls="mdp">Afficher le mot de passe</button>
+  </div>
+  <button type="submit" class="principal">Enregistrer le mot de passe</button>
+</form>
+{% endblock %}

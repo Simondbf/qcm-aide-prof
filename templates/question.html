@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titre %}Question{% endblock %}
+{% block contenu %}
+<p><a href="{{ url_for('banque', bid=banque.id) }}">← {{ banque.nom }}</a></p>
+<h1>{{ "Modifier la question" if q and q.id else "Nouvelle question" }}</h1>
+
+<form method="post" enctype="multipart/form-data" class="carte" id="form-question">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="enonce">Énoncé</label>
+    <textarea id="enonce" name="enonce" rows="3" required>{{ q.enonce if q }}</textarea>
+  </div>
+
+  <div class="champ">
+    <label for="image">Image (facultative)</label>
+    {% if q and q.image %}
+      <img src="{{ url_for('image', nom=q.image) }}" alt="Image actuelle" class="vignette">
+      <label><input type="checkbox" name="retirer_image" value="1"> Retirer l'image</label>
+    {% endif %}
+    <input type="file" id="image" name="image" accept="image/png,image/jpeg,image/gif,image/webp">
+  </div>
+
+  <div class="champ">
+    <label for="points">Points (affichés aux élèves)</label>
+    <input id="points" name="points" inputmode="decimal" required pattern="\d{1,3}([.,]\d{1,2})?" size="5"
+           value="{{ q.points_txt if q and q.points_txt is defined else ((q.points|points(False)) if q else '1') }}" aria-describedby="points-aide" data-error="points-erreur">
+    <span id="points-aide" class="aide">ex. 1, 2 ou 0,5</span>
+    <div id="points-erreur" class="erreur"><span role="img" aria-label="Erreur">⚠</span> Écris un nombre, par exemple 1 ou 0,5.</div>
+  </div>
+
+  <fieldset>
+    <legend>Type de question</legend>
+    <label><input type="radio" name="multiple" value="0" {{ 'checked' if not (q and q.multiple) }}> Une seule bonne réponse</label>
+    <label><input type="radio" name="multiple" value="1" id="multiple" {{ 'checked' if q and q.multiple }}> Plusieurs bonnes réponses</label>
+    <label class="si-multiple"><input type="checkbox" name="partiel" value="1" {{ 'checked' if q and q.partiel }}>
+      Points partiels (sinon : tout juste ou 0)</label>
+    <p class="aide si-multiple">Points partiels : chaque bonne case cochée rapporte sa part des points, chaque case fausse cochée en retire autant ; la note de la question ne descend jamais sous 0.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Réponses <span class="aide">(coche les bonnes ; les lignes laissées vides sont ignorées ; {{ max_choix }} au maximum)</span></legend>
+    <ol id="lignes-choix" class="lignes-choix">
+      {% set lignes = choix + [('', 0)] * ([4 - choix|length, 1]|max) %}
+      {% for texte, juste in lignes %}
+      <li>
+        <input name="choix" value="{{ texte }}" aria-label="Réponse {{ loop.index }}" maxlength="500">
+        <label><input type="checkbox" name="correct" value="{{ loop.index0 }}" {{ 'checked' if juste }} aria-label="Réponse {{ loop.index }} : bonne réponse"> bonne réponse</label>
+      </li>
+      {% endfor %}
+    </ol>
+    <button type="button" id="ajout-choix" data-max="{{ max_choix }}">Ajouter une réponse</button>
+  </fieldset>
+
+  <div class="actions">
+    <button type="submit" class="principal">Enregistrer</button>
+    <button type="submit" name="suite" value="nouvelle">Enregistrer et ajouter une autre</button>
+  </div>
+</form>
+{% endblock %}

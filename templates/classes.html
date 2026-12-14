@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titre %}Classes{% endblock %}
+{% block contenu %}
+<h1>Mes classes</h1>
+{% if classes %}
+<ul class="liste">
+  {% for c in classes %}
+  <li><a href="{{ url_for('classe', cid=c.id) }}">{{ c.nom }}</a> <span class="discret">{{ c.n }} élève(s)</span></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>Aucune classe pour l'instant.</p>
+{% endif %}
+<form method="post" class="carte en-ligne">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="nom">Nouvelle classe</label>
+    <input id="nom" name="nom" required maxlength="50" autocomplete="off" placeholder="ex. 3e B">
+  </div>
+  <button type="submit" class="principal">Créer la classe</button>
+</form>
+{% endblock %}

@@ -1,0 +1,471 @@
+"""Site QCM pour profs — étape 1 : comptes, classes, banques de questions."""
+import hashlib
+import re
+import os
+import secrets
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+
+from datetime import timedelta
+
+from flask import (Flask, abort, flash, g, redirect, render_template, request,
+                   send_from_directory, session, url_for)
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import mail
+from commun import a_moi, connecte, db, effacer_images, question_a_moi
+
+DATA = Path(os.environ.get("QCM_DATA", Path(__file__).parent / "data"))
+IMAGES = DATA / "images"
+# Signatures des formats d'image acceptés (on ne se fie pas à l'extension envoyée).
+SIGNATURES = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"RIFF": "webp"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS profs (
+  id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, nom TEXT NOT NULL,
+  mdp TEXT NOT NULL, prochain_numero INTEGER NOT NULL DEFAULT 1,
+  tt_defaut INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS classes (
+  id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
+  nom TEXT NOT NULL, UNIQUE (prof_id, nom));
+CREATE TABLE IF NOT EXISTS eleves (
+  id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
+  classe_id INTEGER NOT NULL REFERENCES classes ON DELETE CASCADE,
+  nom TEXT NOT NULL, prenom TEXT NOT NULL, numero INTEGER NOT NULL,
+  UNIQUE (prof_id, numero));
+CREATE TABLE IF NOT EXISTS banques (
+  id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
+  nom TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY, banque_id INTEGER NOT NULL REFERENCES banques ON DELETE CASCADE,
+  enonce TEXT NOT NULL, image TEXT, points REAL NOT NULL DEFAULT 1,
+  multiple INTEGER NOT NULL DEFAULT 0, partiel INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS choix (
+  id INTEGER PRIMARY KEY, question_id INTEGER NOT NULL REFERENCES questions ON DELETE CASCADE,
+  texte TEXT NOT NULL, correct INTEGER NOT NULL DEFAULT 0, ordre INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS reinitialisations (
+  hash TEXT PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
+  expire REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS epreuves (
+  id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
+  banque_id INTEGER REFERENCES banques ON DELETE SET NULL, titre TEXT NOT NULL,
+  nb_questions INTEGER NOT NULL, duree INTEGER NOT NULL, tiers_temps INTEGER NOT NULL DEFAULT 0,
+  duree_tt INTEGER NOT NULL DEFAULT 0, code TEXT UNIQUE NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'attente', debut REAL, fin REAL, cree REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS epreuve_classes (
+  epreuve_id INTEGER NOT NULL REFERENCES epreuves ON DELETE CASCADE,
+  classe_id INTEGER NOT NULL REFERENCES classes ON DELETE CASCADE, PRIMARY KEY (epreuve_id, classe_id));
+CREATE TABLE IF NOT EXISTS copies (
+  id INTEGER PRIMARY KEY, epreuve_id INTEGER NOT NULL REFERENCES epreuves ON DELETE CASCADE,
+  eleve_id INTEGER NOT NULL REFERENCES eleves ON DELETE CASCADE, jeton TEXT NOT NULL,
+  tiers_temps INTEGER NOT NULL DEFAULT 0, contenu TEXT NOT NULL, reponses TEXT NOT NULL DEFAULT '{}',
+  rendue REAL, reconnexion INTEGER NOT NULL DEFAULT 0, UNIQUE (epreuve_id, eleve_id));
+"""
+FAUX_HASH = generate_password_hash(secrets.token_hex(8))
+MAX_CHOIX = 8  # au-delà, la ligne de cases ne tient plus sur la copie papier
+ECHECS_MAX, ECHECS_DUREE = 10, 15 * 60  # connexion bloquée 15 min après 10 échecs pour un même email
+
+
+def creer_app(data=DATA):
+    app = Flask(__name__)
+    # Derrière nginx : les liens des e-mails doivent porter https et le vrai nom du site.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    data = Path(data)
+    (data / "images").mkdir(parents=True, exist_ok=True)
+    cle = data / "secret_key"
+    if not cle.exists():
+        cle.write_text(secrets.token_hex(32))
+    app.config.update(
+        SECRET_KEY=cle.read_text(), DATA=data, MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+        SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SECURE=os.environ.get("QCM_HTTPS") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=14))
+    with sqlite3.connect(data / "qcm.db") as c:
+        c.executescript(SCHEMA)
+
+    @app.teardown_appcontext
+    def fermer(_):
+        if "db" in g:
+            g.db.close()
+
+    @app.before_request
+    def verifier_csrf():
+        jeton = session.get("csrf")
+        if request.method == "POST" and (not jeton or request.form.get("csrf") != jeton):
+            abort(400, "Formulaire expiré, recharge la page.")
+
+    @app.after_request
+    def entetes(r):
+        r.headers["X-Content-Type-Options"] = "nosniff"
+        r.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+            "frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+        r.headers["Referrer-Policy"] = "same-origin"  # le lien de réinitialisation ne fuit pas
+        return r
+
+    def ouvrir_session(prof_id, nom):
+        session.clear()
+        session.permanent = True
+        session.update(prof_id=prof_id, prof_nom=nom)
+
+    @app.errorhandler(413)
+    def trop_lourd(_):
+        flash("Fichier trop lourd (5 Mo maximum). Réduis l'image et réessaie.")
+        return redirect(request.referrer or url_for("accueil"))
+
+    @app.template_filter("points")
+    def filtre_points(n, unite=True):
+        texte = f"{n:g}".replace(".", ",")
+        return f"{texte} pt{'s' if n > 1 else ''}" if unite else texte
+
+    @app.context_processor
+    def contexte():
+        session.setdefault("csrf", secrets.token_hex(16))
+        return {"csrf": session["csrf"], "prof_nom": session.get("prof_nom"), "max_choix": MAX_CHOIX}
+
+    import epreuves
+    app.register_blueprint(epreuves.bp)
+
+    # ---------- Comptes ----------
+    @app.get("/")
+    def accueil():
+        return redirect(url_for("banques" if "prof_id" in session else "connexion"))
+
+    @app.route("/inscription", methods=["GET", "POST"])
+    def inscription():
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            nom = request.form.get("nom", "").strip()
+            mdp = request.form.get("mdp", "")
+            if "@" not in email or not nom or len(mdp) < 8:
+                flash("Remplis tous les champs (mot de passe : 8 caractères minimum).")
+            else:
+                try:
+                    with db():
+                        cur = db().execute("INSERT INTO profs (email, nom, mdp) VALUES (?, ?, ?)",
+                                           (email, nom, generate_password_hash(mdp)))
+                except sqlite3.IntegrityError:
+                    flash("Un compte existe déjà avec cet email.")
+                else:
+                    ouvrir_session(cur.lastrowid, nom)
+                    return redirect(url_for("banques"))
+        return render_template("inscription.html")
+
+    # shortcut: compteur d'échecs en mémoire (perdu au redémarrage, un seul processus) ; suffisant à cette échelle.
+    echecs = {}
+
+    @app.route("/connexion", methods=["GET", "POST"])
+    def connexion():
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            n, depuis = echecs.get(email, (0, 0))
+            if n >= ECHECS_MAX and time.time() - depuis < ECHECS_DUREE:
+                flash("Trop d'essais : réessaie dans 15 minutes, ou utilise « Mot de passe oublié ».")
+                return render_template("connexion.html")
+            p = db().execute("SELECT * FROM profs WHERE email = ?", (email,)).fetchone()
+            # Hash factice si l'email est inconnu : même temps de réponse, on ne révèle pas les comptes.
+            if check_password_hash(p["mdp"] if p else FAUX_HASH, request.form.get("mdp", "")) and p:
+                echecs.pop(email, None)
+                ouvrir_session(p["id"], p["nom"])
+                return redirect(url_for("banques"))
+            maintenant = time.time()
+            echecs[email] = (n + 1, depuis) if maintenant - depuis < ECHECS_DUREE else (1, maintenant)
+            flash("Email ou mot de passe incorrect.")
+        return render_template("connexion.html")
+
+    @app.route("/mot-de-passe-oublie", methods=["GET", "POST"])
+    def mdp_oublie():
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            p = db().execute("SELECT id FROM profs WHERE email = ?", (email,)).fetchone()
+            recent = p and db().execute("SELECT 1 FROM reinitialisations WHERE prof_id = ? AND expire > ?",
+                                        (p["id"], time.time() + 3600 - 120)).fetchone()
+            if p and not recent:  # au plus un e-mail toutes les 2 minutes
+                jeton = secrets.token_urlsafe(32)
+                with db():
+                    db().execute("DELETE FROM reinitialisations WHERE expire < ?", (time.time(),))
+                    db().execute("INSERT INTO reinitialisations VALUES (?, ?, ?)",
+                                 (hacher(jeton), p["id"], time.time() + 3600))
+                lien = url_for("reinitialiser", jeton=jeton, _external=True)
+                try:
+                    mail.envoyer(email, "Nouveau mot de passe — QCM profs",
+                                 f"Bonjour,\n\nPour choisir un nouveau mot de passe, ouvre ce lien (valable 1 heure) :\n"
+                                 f"{lien}\n\nSi tu n'as rien demandé, ignore ce message.")
+                except OSError as e:
+                    app.logger.error("Envoi Brevo impossible : %s", e)
+                    flash("L'e-mail n'a pas pu partir. Réessaie dans quelques minutes.")
+                    return render_template("mdp_oublie.html")
+            # Même message que le compte existe ou non : on ne révèle pas qui est inscrit.
+            flash("Si un compte existe avec cet email, un lien vient d'y être envoyé (pense aux indésirables).")
+            return redirect(url_for("connexion"))
+        return render_template("mdp_oublie.html")
+
+    @app.route("/reinitialiser/<jeton>", methods=["GET", "POST"])
+    def reinitialiser(jeton):
+        r = db().execute("SELECT * FROM reinitialisations WHERE hash = ? AND expire > ?",
+                         (hacher(jeton), time.time())).fetchone()
+        if not r:
+            flash("Ce lien n'est plus valable. Redemande un nouveau mot de passe.")
+            return redirect(url_for("mdp_oublie"))
+        if request.method == "POST":
+            mdp = request.form.get("mdp", "")
+            if len(mdp) < 8:
+                flash("Le mot de passe doit faire au moins 8 caractères.")
+            else:
+                with db():
+                    db().execute("UPDATE profs SET mdp = ? WHERE id = ?", (generate_password_hash(mdp), r["prof_id"]))
+                    db().execute("DELETE FROM reinitialisations WHERE prof_id = ?", (r["prof_id"],))
+                p = db().execute("SELECT * FROM profs WHERE id = ?", (r["prof_id"],)).fetchone()
+                echecs.pop(p["email"], None)
+                ouvrir_session(p["id"], p["nom"])
+                flash("Mot de passe changé.")
+                return redirect(url_for("banques"))
+        return render_template("reinitialiser.html")
+
+    @app.post("/deconnexion")
+    def deconnexion():
+        session.clear()
+        return redirect(url_for("connexion"))
+
+    # ---------- Classes et élèves ----------
+    @app.route("/classes", methods=["GET", "POST"])
+    @connecte
+    def classes():
+        if request.method == "POST":
+            nom = " ".join(request.form.get("nom", "").split())[:50]
+            if not nom:
+                flash("Donne un nom à la classe.")
+            else:
+                try:
+                    with db():
+                        cur = db().execute("INSERT INTO classes (prof_id, nom) VALUES (?, ?)",
+                                           (session["prof_id"], nom))
+                    return redirect(url_for("classe", cid=cur.lastrowid))
+                except sqlite3.IntegrityError:
+                    flash(f"La classe « {nom} » existe déjà.")
+        lignes = db().execute(
+            "SELECT c.*, COUNT(e.id) AS n FROM classes c LEFT JOIN eleves e ON e.classe_id = c.id "
+            "WHERE c.prof_id = ? GROUP BY c.id ORDER BY c.nom COLLATE FR", (session["prof_id"],)).fetchall()
+        return render_template("classes.html", classes=lignes)
+
+    @app.route("/classes/<int:cid>", methods=["GET", "POST"])
+    @connecte
+    def classe(cid):
+        c = a_moi("classes", cid)
+        if request.method == "POST":
+            eleves, erreurs = lire_liste(request.form.get("liste", ""))
+            deja = {(e["nom"].casefold(), e["prenom"].casefold()) for e in
+                    db().execute("SELECT nom, prenom FROM eleves WHERE classe_id = ?", (cid,))}
+            doublons = [f"{n} {p}" for n, p in eleves if (n.casefold(), p.casefold()) in deja]
+            eleves = [(n, p) for n, p in eleves if (n.casefold(), p.casefold()) not in deja]
+            if doublons:
+                flash("Déjà dans la classe, non ajouté(s) : " + ", ".join(doublons))
+            with db():
+                for nom, prenom in eleves:
+                    numero = db().execute("UPDATE profs SET prochain_numero = prochain_numero + 1 "
+                                          "WHERE id = ? RETURNING prochain_numero - 1",
+                                          (session["prof_id"],)).fetchone()[0]
+                    db().execute("INSERT INTO eleves (prof_id, classe_id, nom, prenom, numero) "
+                                 "VALUES (?, ?, ?, ?, ?)", (session["prof_id"], cid, nom, prenom, numero))
+            if eleves:
+                flash(f"{len(eleves)} élève(s) ajouté(s).")
+            if erreurs:
+                # On réaffiche les lignes refusées pour que le prof les corrige sans tout recoller.
+                flash("Lignes à corriger (il faut « Nom ; Prénom », ou une colonne Nom et une colonne Prénom "
+                      "copiées depuis un tableur) : elles sont restées dans la zone de saisie.")
+                return render_template("classe.html", classe=c, eleves=eleves_de(cid), liste="\n".join(erreurs))
+            return redirect(url_for("classe", cid=cid))
+        return render_template("classe.html", classe=c, eleves=eleves_de(cid))
+
+    def eleves_de(cid):
+        return db().execute("SELECT * FROM eleves WHERE classe_id = ? ORDER BY nom COLLATE FR, prenom COLLATE FR",
+                            (cid,)).fetchall()
+
+    @app.post("/classes/<int:cid>/supprimer")
+    @connecte
+    def supprimer_classe(cid):
+        a_moi("classes", cid)
+        with db():
+            db().execute("DELETE FROM classes WHERE id = ?", (cid,))
+        flash("Classe supprimée.")
+        return redirect(url_for("classes"))
+
+    @app.post("/eleves/<int:eid>/supprimer")
+    @connecte
+    def supprimer_eleve(eid):
+        e = a_moi("eleves", eid)
+        with db():
+            db().execute("DELETE FROM eleves WHERE id = ?", (eid,))
+        flash("Élève supprimé(e).")
+        return redirect(url_for("classe", cid=e["classe_id"]))
+
+    # ---------- Banques et questions ----------
+    @app.route("/banques", methods=["GET", "POST"])
+    @connecte
+    def banques():
+        if request.method == "POST" and not request.form.get("nom", "").strip():
+            flash("Donne un nom à la banque.")
+        elif request.method == "POST":
+            with db():
+                cur = db().execute("INSERT INTO banques (prof_id, nom) VALUES (?, ?)",
+                                   (session["prof_id"], request.form["nom"].strip()))
+            return redirect(url_for("banque", bid=cur.lastrowid))
+        lignes = db().execute(
+            "SELECT b.*, COUNT(q.id) AS n, COALESCE(SUM(q.points), 0) AS total FROM banques b "
+            "LEFT JOIN questions q ON q.banque_id = b.id WHERE b.prof_id = ? GROUP BY b.id ORDER BY b.nom COLLATE FR",
+            (session["prof_id"],)).fetchall()
+        return render_template("banques.html", banques=lignes)
+
+    @app.get("/banques/<int:bid>")
+    @connecte
+    def banque(bid):
+        b = a_moi("banques", bid)
+        qs = db().execute("SELECT * FROM questions WHERE banque_id = ? ORDER BY id", (bid,)).fetchall()
+        choix = {q["id"]: db().execute("SELECT * FROM choix WHERE question_id = ? ORDER BY ordre",
+                                       (q["id"],)).fetchall() for q in qs}
+        return render_template("banque.html", banque=b, questions=qs, choix=choix)
+
+    @app.post("/banques/<int:bid>/supprimer")
+    @connecte
+    def supprimer_banque(bid):
+        a_moi("banques", bid)
+        images = [r[0] for r in db().execute("SELECT image FROM questions WHERE banque_id = ?", (bid,))]
+        with db():
+            db().execute("DELETE FROM banques WHERE id = ?", (bid,))
+        flash("Banque supprimée.")
+        effacer_images(images)
+        return redirect(url_for("banques"))
+
+    @app.route("/banques/<int:bid>/questions/nouvelle", methods=["GET", "POST"])
+    @app.route("/questions/<int:qid>", methods=["GET", "POST"])
+    @connecte
+    def question(bid=None, qid=None):
+        q = question_a_moi(qid) if qid else None
+        b = a_moi("banques", q["banque_id"] if q else bid)
+        if request.method == "POST":
+            erreur, donnees = lire_question(request.form)
+            # Réaffichage après erreur : on garde l'image déjà enregistrée et le titre « Modifier ».
+            donnees.update(id=qid, image=q["image"] if q else None)
+            if erreur:
+                if request.files.get("image") and request.files["image"].filename:
+                    erreur += " L'image choisie n'a pas été gardée : choisis-la à nouveau."
+                flash(erreur)
+                return render_template("question.html", banque=b, q=donnees, choix=donnees["choix"])
+            image = q["image"] if q else None
+            if request.form.get("retirer_image"):
+                image = None
+            fichier = request.files.get("image")
+            if fichier and fichier.filename:
+                image = enregistrer_image(fichier, app.config["DATA"] / "images")
+                if not image:
+                    flash("Image refusée : formats acceptés PNG, JPEG, GIF, WebP.")
+                    return render_template("question.html", banque=b, q=donnees, choix=donnees["choix"])
+            with db():
+                valeurs = (donnees["enonce"], image, donnees["points"], donnees["multiple"], donnees["partiel"])
+                if q:
+                    db().execute("UPDATE questions SET enonce=?, image=?, points=?, multiple=?, partiel=? "
+                                 "WHERE id = ?", (*valeurs, qid))
+                    db().execute("DELETE FROM choix WHERE question_id = ?", (qid,))
+                else:
+                    qid = db().execute("INSERT INTO questions (enonce, image, points, multiple, partiel, "
+                                       "banque_id) VALUES (?, ?, ?, ?, ?, ?)", (*valeurs, b["id"])).lastrowid
+                db().executemany("INSERT INTO choix (question_id, texte, correct, ordre) VALUES (?, ?, ?, ?)",
+                                 [(qid, t, c, i) for i, (t, c) in enumerate(donnees["choix"])])
+            if q and q["image"] != image:
+                effacer_images([q["image"]])
+            flash("Question enregistrée.")
+            if request.form.get("suite") == "nouvelle":
+                return redirect(url_for("question", bid=b["id"]))
+            return redirect(url_for("banque", bid=b["id"]))
+        choix = [(c["texte"], c["correct"]) for c in db().execute(
+            "SELECT * FROM choix WHERE question_id = ? ORDER BY ordre", (qid,))] if q else []
+        return render_template("question.html", banque=b, q=q, choix=choix)
+
+    @app.post("/questions/<int:qid>/supprimer")
+    @connecte
+    def supprimer_question(qid):
+        q = question_a_moi(qid)
+        with db():
+            db().execute("DELETE FROM questions WHERE id = ?", (qid,))
+        flash("Question supprimée.")
+        effacer_images([q["image"]])
+        return redirect(url_for("banque", bid=q["banque_id"]))
+
+    @app.get("/images/<nom>")
+    def image(nom):
+        # Noms aléatoires (uuid) : servis sans connexion, les élèves en auront besoin.
+        return send_from_directory(app.config["DATA"] / "images", nom)
+
+    return app
+
+
+def hacher(jeton):
+    return hashlib.sha256(jeton.encode()).hexdigest()
+
+
+def lire_liste(texte):
+    """Lignes « Nom ; Prénom » ou « Nom<TAB>Prénom » (copier-coller depuis un tableur)."""
+    eleves, erreurs = [], []
+    for ligne in texte.splitlines():
+        if not ligne.strip():
+            continue
+        parts = [" ".join(p.split()) for p in (ligne.split("\t") if "\t" in ligne else ligne.split(";"))]
+        parts = [p[:100] for p in parts if p]
+        if len(parts) == 2 and parts[0].casefold() in ("nom", "noms") and parts[1].casefold() in ("prénom", "prénoms", "prenom", "prenoms"):
+            continue  # ligne d'en-tête copiée depuis le tableur
+        if len(parts) == 2:
+            eleves.append((parts[0], parts[1]))
+        else:
+            erreurs.append(ligne.strip())
+    return eleves, erreurs
+
+
+def lire_question(form):
+    """Valide le formulaire d'une question. Renvoie (erreur ou None, données)."""
+    textes = form.getlist("choix")
+    justes = set(form.getlist("correct"))
+    choix = [(t.strip(), int(str(i) in justes)) for i, t in enumerate(textes) if t.strip()]
+    multiple = int(form.get("multiple") == "1")
+    donnees = {"enonce": form.get("enonce", "").strip(), "multiple": multiple,
+               "partiel": int(multiple and form.get("partiel") == "1"), "choix": choix, "image": None}
+    donnees["points_txt"] = form.get("points", "1").strip()
+    ok = re.fullmatch(r"[0-9]{1,3}([.,][0-9]{1,2})?", donnees["points_txt"])
+    donnees["points"] = float(donnees["points_txt"].replace(",", ".")) if ok else 0
+    nb_justes = sum(c for _, c in choix)
+    if not donnees["enonce"]:
+        return "L'énoncé est vide.", donnees
+    if not 0 < donnees["points"] <= 100:
+        return "Les points doivent être un nombre entre 0,01 et 100, 2 décimales au plus (ex. 1 ou 0,5).", donnees
+    if len(donnees["enonce"]) > 5000 or any(len(t) > 500 for t, _ in choix):
+        return "Texte trop long (énoncé : 5000 caractères, réponse : 500).", donnees
+    if len(choix) > MAX_CHOIX:
+        return f"{MAX_CHOIX} réponses au maximum.", donnees
+    if len({t.casefold() for t, _ in choix}) < len(choix):
+        return "Deux réponses sont identiques.", donnees
+    if len(choix) < 2:
+        return "Il faut au moins 2 réponses.", donnees
+    if nb_justes == 0:
+        return "Coche au moins une bonne réponse.", donnees
+    if not multiple and nb_justes > 1:
+        return "Question à une seule bonne réponse : coche une seule réponse, ou choisis « plusieurs bonnes réponses ».", donnees
+    return None, donnees
+
+
+def enregistrer_image(fichier, dossier):
+    debut = fichier.stream.read(12)
+    fichier.stream.seek(0)
+    ext = next((e for sig, e in SIGNATURES.items() if debut.startswith(sig)), None)
+    if ext == "webp" and debut[8:12] != b"WEBP":
+        ext = None
+    if not ext:
+        return None
+    nom = f"{uuid.uuid4().hex}.{ext}"
+    fichier.save(dossier / nom)
+    return nom
+
+
+if __name__ == "__main__":
+    creer_app().run(debug=os.environ.get("QCM_DEBUG") == "1")
