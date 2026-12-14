@@ -80,9 +80,19 @@ const copie = document.getElementById('copie');
 if (copie) {
   const etat = document.getElementById('sauvegarde');
   let envoyee = false;
-  const sauver = async () => {
+  const enAttente = new Set(); // questions modifiées pas encore enregistrées (coupure réseau)
+  const sauver = async (e) => {
+    const nom = e?.target?.name;
+    if (nom?.startsWith('q')) enAttente.add(nom.slice(1));
+    const corps = new FormData();
+    corps.append('csrf', copie.querySelector('[name=csrf]').value);
+    for (const i of enAttente) {
+      corps.append('questions', i);
+      for (const caseCochee of copie.querySelectorAll(`[name="q${i}"]:checked`)) corps.append(`q${i}`, caseCochee.value);
+    }
     etat.textContent = 'Enregistrement…';
-    const r = await fetch(copie.dataset.enregistrer, { method: 'POST', body: new FormData(copie) }).catch(() => null);
+    const r = await fetch(copie.dataset.enregistrer, { method: 'POST', body: corps }).catch(() => null);
+    if (r?.ok) enAttente.clear();
     if (r?.status === 409) location.reload(); // copie fermée (temps écoulé ou épreuve terminée)
     etat.textContent = r?.ok ? 'Réponses enregistrées ✓' : 'Pas de connexion : tes réponses seront envoyées au prochain clic.';
   };
@@ -95,13 +105,35 @@ if (copie) {
     navigator.sendBeacon(url, f);
   };
   let dehors = false;
-  const partir = () => { if (!dehors && !envoyee) { dehors = true; envoyerEtat(copie.dataset.sortie); } };
+  let enConfirmation = false; // la boîte « Rendre quand même ? » prend le focus : ce n'est pas une sortie
+  const partir = () => { if (!dehors && !envoyee && !enConfirmation) { dehors = true; envoyerEtat(copie.dataset.sortie); } };
   const revenir = () => { if (dehors) { dehors = false; envoyerEtat(copie.dataset.retour); } };
   window.addEventListener('blur', partir);
   document.addEventListener('visibilitychange', () => (document.hidden ? partir() : revenir()));
   window.addEventListener('focus', revenir);
   envoyerEtat(copie.dataset.retour); // retour après fermeture de l'onglet ou panne
-  copie.addEventListener('submit', () => { envoyee = true; });
+  let parMinuteur = false;
+  copie.addEventListener('submit', (ev) => {
+    if (!parMinuteur) {
+      const questions = new Set([...copie.querySelectorAll('input[name^="q"]')].map((c) => c.name));
+      const vides = [...questions].filter((n) => !copie.querySelector(`[name="${n}"]:checked`)).length;
+      enConfirmation = true;
+      const ok = confirm(vides
+        ? `Il reste ${vides} question(s) sans réponse. Rendre ta copie quand même ? Tu ne pourras plus la modifier.`
+        : 'Rendre ta copie ? Tu ne pourras plus la modifier.');
+      enConfirmation = false;
+      if (!ok) { ev.preventDefault(); return; }
+    }
+    envoyee = true;
+    // Les réponses sont déjà enregistrées à chaque clic : on n'écrase rien (un vieil onglet ne doit rien effacer),
+    // sauf s'il reste des modifications pas encore parties.
+    if (enAttente.size === 0) {
+      const champ = Object.assign(document.createElement('input'), { type: 'hidden', name: 'sans_reponses', value: '1' });
+      copie.append(champ);
+    } else {
+      for (const i of enAttente) copie.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'questions', value: i }));
+    }
+  });
 
   const minuteur = document.getElementById('minuteur');
   const fin = Date.now() + Number(minuteur.dataset.restant) * 1000;
@@ -109,14 +141,39 @@ if (copie) {
     const reste = Math.max(0, Math.round((fin - Date.now()) / 1000));
     minuteur.textContent = `${Math.floor(reste / 60)} min ${String(reste % 60).padStart(2, '0')} s`;
     minuteur.closest('.minuteur').classList.toggle('bientot', reste <= 60);
+    if (reste === 300 || reste === 60) {
+      document.getElementById('annonce').textContent = reste === 300 ? 'Plus que 5 minutes.' : 'Plus que 1 minute.';
+    }
     if (reste === 0 && !envoyee) {
-      envoyee = true;
+      parMinuteur = true;
       copie.requestSubmit();
     }
   };
   tic();
   setInterval(tic, 1000);
+
+  // Tablette : empêcher la mise en veille de l'écran (sinon la veille compterait comme une sortie de la page).
+  const garderEveille = () => navigator.wakeLock?.request('screen').catch(() => {});
+  garderEveille();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) garderEveille(); });
 }
+
+// Élève en attente : on regarde toutes les 3 s si le prof a lancé l'épreuve.
+const attente = document.getElementById('attente');
+if (attente) {
+  setInterval(async () => {
+    const r = await fetch(attente.dataset.etat).catch(() => null);
+    if (r?.ok && (await r.json()).commencee) location.reload();
+  }, 3000);
+}
+
+// Impression des résultats : on déplie le détail des réponses, puis on le replie.
+let replies = [];
+window.addEventListener('beforeprint', () => {
+  replies = [...document.querySelectorAll('details:not([open])')];
+  replies.forEach((d) => { d.open = true; });
+});
+window.addEventListener('afterprint', () => replies.forEach((d) => { d.open = false; }));
 
 // Copier un texte (consigne pour l'IA).
 for (const bouton of document.querySelectorAll('.copier')) {

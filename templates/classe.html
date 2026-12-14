@@ -15,7 +15,7 @@
   {% for e in eleves %}
     <tr>
       <td class="numero">{{ e.numero }}</td><td>{{ e.nom }}</td><td>{{ e.prenom }}</td>
-      <td class="pas-imprime">{{ supprimer("e" ~ e.id, url_for('supprimer_eleve', eid=e.id), "Supprimer " ~ e.prenom ~ " " ~ e.nom ~ " (n° " ~ e.numero ~ ") ?", nom=e.prenom ~ " " ~ e.nom) }}</td>
+      <td class="pas-imprime">{{ supprimer("e" ~ e.id, url_for('supprimer_eleve', eid=e.id), "Supprimer " ~ e.prenom ~ " " ~ e.nom ~ " (n° " ~ e.numero ~ ") ? Ses copies et ses notes seront aussi supprimées.", nom=e.prenom ~ " " ~ e.nom) }}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -36,6 +36,6 @@
 </form>
 
 <div class="pas-imprime zone-danger">
-  {{ supprimer("c" ~ classe.id, url_for('supprimer_classe', cid=classe.id), "Supprimer la classe " ~ classe.nom ~ " et ses " ~ eleves|length ~ " élève(s) ?", "Supprimer la classe") }}
+  {{ supprimer("c" ~ classe.id, url_for('supprimer_classe', cid=classe.id), "Supprimer la classe " ~ classe.nom ~ " et ses " ~ eleves|length ~ " élève(s) ? Leurs copies d'épreuves en ligne et leurs notes seront aussi supprimées.", "Supprimer la classe") }}
 </div>
 {% endblock %}

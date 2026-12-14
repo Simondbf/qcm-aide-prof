@@ -18,6 +18,10 @@
       {% endfor %}
     </select>
   </div>
+  <div class="champ">
+    <label for="code_reprise">Code de reprise <span class="aide">(seulement si le prof t'en a donné un)</span></label>
+    <input id="code_reprise" name="code_reprise" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" size="5">
+  </div>
   {% if e.tiers_temps %}
   <div class="champ">
     <label><input type="checkbox" name="tiers_temps" value="1"> J'ai droit au tiers-temps (+{{ e.duree_tt // 60 }} min)</label>

@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS copies (
   tiers_temps INTEGER NOT NULL DEFAULT 0, contenu TEXT NOT NULL, reponses TEXT NOT NULL DEFAULT '{}',
   rendue REAL, reconnexion INTEGER NOT NULL DEFAULT 0,
   sortie REAL, temps_dehors REAL NOT NULL DEFAULT 0, nb_sorties INTEGER NOT NULL DEFAULT 0,
-  penalite_annulee INTEGER NOT NULL DEFAULT 0,
+  penalite_annulee INTEGER NOT NULL DEFAULT 0, sorties_courtes INTEGER NOT NULL DEFAULT 0,
+  code_reprise TEXT, -- code à 4 chiffres donné par le prof pour reprendre une copie depuis un autre appareil
   fin_perso REAL, rattrapage INTEGER, -- reprise / rattrapage décidés par le prof
   UNIQUE (epreuve_id, eleve_id));
 """
@@ -396,8 +397,13 @@ def creer_app(data=DATA):
         texte = ""
         if request.method == "POST":
             fichier = request.files.get("fichier")
-            texte = (fichier.read().decode("utf-8-sig", "replace") if fichier and fichier.filename
-                     else request.form.get("texte", ""))
+            texte = request.form.get("texte", "")
+            if fichier and fichier.filename:
+                try:
+                    texte = fichier.read().decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    flash("Fichier illisible : enregistre-le en UTF-8 (ou copie-colle son contenu).")
+                    return render_template("importer.html", banque=b, texte="")
             questions, erreurs = lire_markdown(texte)
             if erreurs:  # tout ou rien : le prof corrige et réimporte, sans doublons
                 flash("Rien n'a été importé. À corriger : " + " · ".join(erreurs))
@@ -483,6 +489,15 @@ def lire_question(form):
     return None, donnees
 
 
+OPTIONS_MD = re.compile(r"\{\s*((?:\d+(?:[.,]\d+)?\s*(?:pts?|points?)|partiel|plusieurs)"
+                        r"(?:\s*,\s*(?:\d+(?:[.,]\d+)?\s*(?:pts?|points?)|partiel|plusieurs))*)\s*\}\s*$", re.I)
+CASE_MD = re.compile(r"\s*(?:[-*+]|\d+[.)])\s*\[([ xX]?)\]\s*(.*)")
+
+
+def nettoyer_md(texte):
+    return re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), texte).strip()
+
+
 def lire_markdown(texte):
     """Questions écrites en Markdown (par exemple par une IA). Renvoie (questions validées, erreurs).
 
@@ -492,24 +507,32 @@ def lire_markdown(texte):
     - [ ] mauvaise réponse
     """
     blocs = []
-    for ligne in texte.splitlines():
+    for ligne in texte.replace("\ufeff", "").splitlines():
+        if ligne.strip().startswith("```"):
+            continue  # l'IA entoure souvent sa réponse d'un bloc de code
         if m := re.match(r"\s*#{1,6}\s+(.*)", ligne):
             blocs.append({"titre": m.group(1).strip(), "lignes": [], "choix": []})
         elif not blocs:
             continue  # texte avant la première question (introduction de l'IA) : ignoré
-        elif m := re.match(r"\s*[-*+]\s*\[([ xX])\]\s*(.*)", ligne):
-            blocs[-1]["choix"].append((m.group(2).strip(), m.group(1) in "xX"))
+        elif m := CASE_MD.match(ligne):
+            blocs[-1]["choix"].append((nettoyer_md(m.group(2)), m.group(1) in ("x", "X")))
+        elif blocs[-1]["choix"]:
+            continue  # texte après les réponses (« Réponse : … », « Bonne chance ! ») : jamais montré aux élèves
         else:
             blocs[-1]["lignes"].append(ligne.rstrip())
+    # Titres de partie ou de document (« # QCM Révolution », « ## Partie 1 ») : ni réponses ni texte, on les saute.
+    blocs = [b for b in blocs if b["choix"] or any(l.strip() for l in b["lignes"])]
     questions, erreurs = [], []
     for n, b in enumerate(blocs, 1):
-        titre, options = b["titre"], ""
-        if m := re.search(r"\{([^{}]*)\}\s*$", titre):
-            titre, options = titre[:m.start()].strip(), m.group(1).casefold()
-        if re.fullmatch(r"(question\s*)?\d*\s*[:.)-]?", titre, re.I):
-            titre = ""  # titre générique « Question 3 » : l'énoncé est dans les lignes suivantes
-        enonce = "\n".join([titre] + b["lignes"]).strip()
-        points = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:pts?|points?)\b", options)
+        lignes = [b["titre"]] + b["lignes"]
+        options = ""
+        # Options entre accolades à la fin du titre ou de la dernière ligne de l'énoncé.
+        for i in (0, *[j for j in range(len(lignes) - 1, 0, -1) if lignes[j].strip()][:1]):
+            if m := OPTIONS_MD.search(lignes[i]):
+                lignes[i], options = lignes[i][:m.start()].rstrip(), m.group(1).casefold()
+        lignes[0] = re.sub(r"^question\s*\d+\s*[:.)-]?\s*", "", lignes[0], flags=re.I)  # « Question 3 : »
+        enonce = nettoyer_md("\n".join(lignes))
+        points = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:pts?|points?)", options)
         justes = [str(i) for i, (_, ok) in enumerate(b["choix"]) if ok]
         multiple = "plusieurs" in options or len(justes) > 1
         form = MultiDict([("enonce", enonce), ("points", points.group(1) if points else "1"),

@@ -4,8 +4,10 @@
 <div class="minuteur" role="timer" aria-live="off">
   <span>Temps restant : <strong id="minuteur" data-restant="{{ restant }}">{{ restant // 60 }} min</strong></span>
   <span id="sauvegarde" class="discret" role="status"></span>
+  <span id="annonce" class="visuellement-cache" role="status"></span>
 </div>
 <h1>{{ e.titre }}</h1>
+<p>Tu es : <strong>{{ moi }}</strong> <span class="discret">(pas toi ? appelle le prof)</span></p>
 <p class="discret">{{ questions|length }} question(s) · total {{ total|points }}. Tes réponses sont enregistrées à chaque clic.
   À la fin du temps, ta copie est envoyée automatiquement.</p>
 
@@ -19,15 +21,16 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% for q in questions %}
   {% set i = loop.index0 %}
-  <fieldset class="carte question">
-    <legend><span class="visuellement-cache">Question {{ loop.index }}</span></legend>
+  <fieldset class="carte question" aria-describedby="enonce-{{ i }}">
+    <legend><span class="visuellement-cache">Question {{ loop.index }}, {{ q.points|points }}</span></legend>
     <header>
-      <h2 aria-hidden="true">Question {{ loop.index }}</h2>
+      <h2>Question {{ loop.index }}</h2>
       <span class="bareme">{{ q.points|points }}</span>
     </header>
-    <p class="enonce">{{ q.enonce }}</p>
+    <p class="enonce" id="enonce-{{ i }}">{{ q.enonce }}</p>
     {% if q.image %}<img src="{{ url_for('image', nom=q.image) }}" alt="Image de la question {{ loop.index }}" class="illustration">{% endif %}
-    {% if q.multiple %}<p class="aide">Plusieurs réponses possibles.</p>{% endif %}
+    {% if q.multiple %}<p class="consigne">Plusieurs réponses possibles.
+      {% if q.partiel %}<strong>Attention : une case fausse fait perdre des points.</strong>{% else %}Il faut toutes les bonnes cases et aucune fausse, sinon 0.{% endif %}</p>{% endif %}
     {% for c in q.choix %}
     <label class="reponse">
       <input type="{{ 'checkbox' if q.multiple else 'radio' }}" name="q{{ i }}" value="{{ loop.index0 }}"

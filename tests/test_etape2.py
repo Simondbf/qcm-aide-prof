@@ -58,12 +58,13 @@ def prof(tmp_path):
     return app, c, t, eid, code.group(1) + code.group(2)
 
 
-def entrer(app, code, nom, tt=False):
+def entrer(app, code, nom, tt=False, reprise=None):
     el = app.test_client()
     page = el.get(f"/e/{code}").get_data(as_text=True)
     eid = re.search(rf'<option value="(\d+)" >{nom}', page).group(1)
     t = re.search(r'name="csrf" value="(\w+)"', page).group(1)
-    r = el.post(f"/e/{code}", data={"csrf": t, "eleve": eid, **({"tiers_temps": "1"} if tt else {})})
+    r = el.post(f"/e/{code}", data={"csrf": t, "eleve": eid, **({"tiers_temps": "1"} if tt else {}),
+                                    **({"code_reprise": reprise} if reprise else {})})
     return el, t, r
 
 
@@ -111,7 +112,11 @@ def test_reconnexion(prof):
         from commun import db
         cid = db().execute("SELECT id FROM copies").fetchone()[0]
     c.post(f"/copies/{cid}/debloquer", data={"csrf": t})
-    nouveau, _, r = entrer(app, code, "Adam Léa")
+    reprise = copie_db(app, "Adam")["code_reprise"]
+    # Sans le code, un camarade ne peut pas prendre la copie.
+    _, _, r = entrer(app, code, "Adam Léa", reprise="0000" if reprise != "0000" else "1111")
+    assert r.status_code == 200
+    nouveau, _, r = entrer(app, code, "Adam Léa", reprise=reprise)
     assert r.headers["Location"].endswith("/copie")
 
 
@@ -187,8 +192,11 @@ def test_reprise_apres_incident(prof):
     c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "tous": "1", "minutes": "5"})
     page = adam.get(f"/e/{code}/copie").get_data(as_text=True)
     assert "Temps restant" in page
-    # Depuis un autre appareil (session perdue), le nom est de nouveau choisissable.
-    autre, _, r = entrer(app, code, "Adam Léa")
+    # La reprise ne libère pas le nom : un camarade ne peut pas le prendre.
+    assert not re.search(r'<option value="\d+" >Adam Léa', app.test_client().get(f"/e/{code}").get_data(as_text=True))
+    # Depuis un autre appareil (session perdue) : code de reprise donné par le prof.
+    c.post(f"/copies/{copie_db(app, 'Adam')['id']}/debloquer", data={"csrf": t})
+    autre, _, r = entrer(app, code, "Adam Léa", reprise=copie_db(app, "Adam")["code_reprise"])
     assert r.headers["Location"].endswith("/copie")
     assert json.loads(copie_db(app, "Adam")["reponses"]) == {"0": [1]}  # réponses gardées
 
@@ -208,3 +216,41 @@ def test_rattrapage(prof):
     page = zola.get(f"/e/{code}/copie").get_data(as_text=True)
     restant = int(re.search(r'data-restant="(\d+)"', page).group(1))
     assert 700 < restant <= 720  # le temps part à l'arrivée de l'élève
+
+
+def test_correctifs_audit(prof, monkeypatch):
+    import epreuves
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    debut = time.time()
+    monkeypatch.setattr(epreuves.time, "time", lambda: debut)
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    # « ² » ne fait plus planter l'enregistrement.
+    assert adam.post(f"/e/{code}/enregistrer", data={"csrf": ta, "q0": "²"}).status_code == 204
+    # Un vieil onglet n'efface pas les réponses des autres questions.
+    adam.post(f"/e/{code}/enregistrer", data={"csrf": ta, "questions": ["0", "1"], "q0": "1", "q1": "2"})
+    adam.post(f"/e/{code}/enregistrer", data={"csrf": ta, "questions": "0", "q0": "0"})
+    assert json.loads(copie_db(app, "Adam")["reponses"]) == {"0": [0], "1": [2]}
+    # Une reprise pendant l'épreuve ne raccourcit pas le temps.
+    c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "tous": "1", "minutes": "2"})
+    assert copie_db(app, "Adam")["fin_perso"] == debut + 600
+    # « Tous » n'ouvre pas de rattrapage pour l'absent.
+    assert "rattrapage" not in c.get(f"/epreuves/{eid}/suivi").get_data(as_text=True)
+    # Sortie puis copie rendue : la pénalité s'arrête à la remise.
+    adam.post(f"/e/{code}/sortie", data={"csrf": ta})
+    monkeypatch.setattr(epreuves.time, "time", lambda: debut + 60)
+    adam.post(f"/e/{code}/rendre", data={"csrf": ta, "sans_reponses": "1"})
+    monkeypatch.setattr(epreuves.time, "time", lambda: debut + 500)
+    assert "60 s hors de la page" in c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
+    # Retardataire sans tiers-temps après le temps commun : refusé (rattrapage).
+    monkeypatch.setattr(epreuves.time, "time", lambda: debut + 650)
+    zola, _, r = entrer(app, code, "Zola Émile")
+    assert r.status_code == 200 and copie_db(app, "Zola") is None
+
+
+def test_nouveau_code_avant_lancement(prof):
+    app, c, t, eid, code = prof
+    entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/nouveau-code", data={"csrf": t})
+    assert copie_db(app, "Adam") is None
+    assert "aucune épreuve" in app.test_client().get(f"/e/{code}", follow_redirects=True).get_data(as_text=True)

@@ -14,7 +14,14 @@
   <div>
     <p>Code : <strong class="code">{{ e.code[:3] }} {{ e.code[3:] }}</strong></p>
     <p class="discret">ou l'adresse <a href="{{ lien }}">{{ lien }}</a></p>
+    <button type="button" commandfor="grand-ecran" command="show-modal">Afficher en grand (pour projeter)</button>
   </div>
+  <dialog id="grand-ecran" class="grand-ecran" aria-label="Code de l'épreuve en grand">
+    <p class="grand-code">{{ e.code[:3] }} {{ e.code[3:] }}</p>
+    <div class="grand-qr">{{ qr }}</div>
+    <p class="grand-lien">{{ lien }}</p>
+    <button type="button" commandfor="grand-ecran" command="close">Fermer</button>
+  </dialog>
 </section>
 {% endif %}
 
@@ -24,13 +31,16 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="principal">Lancer l'épreuve maintenant</button>
   </form>
-  {% elif not terminee %}
-  <form method="post" action="{{ url_for('epreuves.terminer', eid=e.id) }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit">Terminer maintenant (ferme toutes les copies)</button>
-  </form>
+  {% elif not terminee or reprises_ouvertes %}
+  {{ supprimer("fin" ~ e.id, url_for('epreuves.terminer', eid=e.id), "Terminer l'épreuve maintenant ? Toutes les copies seront fermées et envoyées.", "Terminer maintenant", valider="Terminer et fermer les copies") }}
   {% endif %}
   <a class="bouton" href="{{ url_for('epreuves.resultats', eid=e.id) }}">Résultats</a>
+  {% if not terminee %}
+  <form method="post" action="{{ url_for('epreuves.nouveau_code', eid=e.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="lien">Changer le code{{ " (les élèves déjà entrés devront rentrer à nouveau)" if not e.debut }}</button>
+  </form>
+  {% endif %}
 </div>
 
 <div id="suivi" data-suivi="{{ url_for('epreuves.suivi', eid=e.id) }}" aria-live="off">
@@ -40,18 +50,21 @@
 {% if e.debut %}
 <form method="post" action="{{ url_for('epreuves.ouvrir', eid=e.id) }}" class="carte">
   <h2>Laisser reprendre ou ouvrir un rattrapage</h2>
-  <p class="aide">Panne d'internet, alerte incendie… : la copie est rouverte avec les réponses déjà données, l'élève peut revenir même depuis un autre appareil.
-    Pour un élève absent (rattrapage), le temps part quand il entre avec le code.</p>
+  <p class="aide">Panne d'internet, alerte incendie… : la copie est rouverte avec les réponses déjà données, et le temps passé dehors pendant l'incident ne compte pas.
+    Les élèves en tiers-temps reçoivent la même proportion de temps en plus. Un élève qui a changé d'appareil a besoin d'un code de reprise
+    (« Autoriser à se reconnecter » dans la liste).
+    Pour un élève absent (rattrapage), coche son nom : le temps part quand il entre avec le code.</p>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <fieldset>
     <legend>Élèves</legend>
-    <label><input type="checkbox" name="tous" value="1"> <strong>Tous les élèves</strong></label>
+    <label><input type="checkbox" name="tous" value="1"> <strong>Tous les élèves qui ont commencé</strong> (pas les absents)</label>
     {% for l in lignes %}
-    <label><input type="checkbox" name="eleves" value="{{ l.r.eleve_id }}"> {{ l.r.nom }} {{ l.r.prenom }} <span class="discret">({{ l.r.classe }} · {{ l.etat }})</span></label>
+    <label><input type="checkbox" name="eleves" value="{{ l.r.eleve_id }}"> {{ l.r.nom }} {{ l.r.prenom }} <span class="discret">({{ l.r.classe }})</span></label>
     {% endfor %}
   </fieldset>
   <div class="champ">
-    <label for="minutes">Durée (minutes)</label>
+    <label for="minutes">Temps accordé à partir de maintenant (minutes)</label>
+    <span class="aide">Si l'élève avait encore plus de temps, il le garde.</span>
     <input id="minutes" name="minutes" type="text" inputmode="numeric" pattern="[0-9]+" required size="4" value="{{ e.duree // 60 }}">
   </div>
   <button type="submit">Ouvrir pour les élèves cochés</button>

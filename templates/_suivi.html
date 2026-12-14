@@ -10,10 +10,11 @@
       <td>{{ l.r.nom }} {{ l.r.prenom }}{% if l.r.tiers_temps %} <span class="badge" title="Tiers-temps">TT</span>{% endif %}</td>
       <td>{% if l.etat == "hors de la page" %}<strong class="alerte">⚠ hors de la page</strong>{% else %}{{ l.etat }}{% endif %}
         {% if l.etat in ("en cours", "hors de la page") %} · {{ l.repondues }}/{{ l.nb }} répondues{% endif %}
-        {% if l.dehors >= 5 %}<span class="discret"> · {{ l.dehors }} s dehors</span>{% endif %}</td>
+        {% if l.dehors >= 5 %}<span class="discret"> · {{ l.dehors }} s dehors</span>{% endif %}
+        {% if l.r.sorties_courtes %}<span class="discret"> · {{ l.r.sorties_courtes }} sortie(s) courte(s)</span>{% endif %}</td>
       <td>
         {% if l.r.jeton and l.etat not in ("rendue", "temps écoulé") %}
-          {% if l.r.reconnexion %}<span class="discret">peut se reconnecter</span>
+          {% if l.r.reconnexion and l.r.code_reprise %}<span>code de reprise : <strong>{{ l.r.code_reprise }}</strong></span>
           {% else %}
           <form method="post" action="{{ url_for('epreuves.debloquer', cid=l.r.id) }}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
