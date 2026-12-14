@@ -292,6 +292,10 @@ def ouvrir(eid):
     if e["debut"] is None:
         flash("Lance d'abord l'épreuve.")
         return redirect(url_for("epreuves.epreuve", eid=eid))
+    if e["corrige"] and any(r["id"] and r["jeton"] for r in choisis):
+        # L'élève a peut-être lu le corrigé : il ne doit pas pouvoir changer ses réponses.
+        flash("Ferme d'abord le corrigé : une copie rouverte pourrait être corrigée avec. Les élèves qui l'ont déjà vu ne doivent pas reprendre.")
+        return redirect(url_for("epreuves.epreuve", eid=eid))
     if any(not r["id"] for r in choisis) and questions_dispo(e) < e["nb_questions"]:
         flash("La banque n'a plus assez de questions pour un rattrapage.")
         return redirect(url_for("epreuves.epreuve", eid=eid))
@@ -525,7 +529,9 @@ def copie(code):
     if not c:
         return redirect(url_for("epreuves.eleve", code=code) if e else url_for("epreuves.rejoindre"))
     if fermee(e, c):
-        return render_template("eleve_fin.html", eleve=True, e=e, b=bilan(e, c),
+        # Pas de corrigé pendant la marge où la copie accepte encore des réponses.
+        corrige = e["corrige"] and (c["rendue"] or time.time() > limite(e, c) + GRACE)
+        return render_template("eleve_fin.html", eleve=True, e=e, b=bilan(e, c), corrige=corrige,
                                message="Ta copie est rendue. Tu peux fermer cette page.")
     fin = limite(e, c)
     el = db().execute("SELECT nom, prenom FROM eleves WHERE id = ?", (c["eleve_id"],)).fetchone()

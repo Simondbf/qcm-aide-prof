@@ -376,3 +376,19 @@ def test_migration_ajoute_les_colonnes(tmp_path):
     with sqlite3.connect(tmp_path / "qcm.db") as db:
         cols = {r[1] for r in db.execute("PRAGMA table_info(epreuves)")}
     assert {"note_visible", "corrige"} <= cols
+
+
+def test_pas_de_reprise_ni_corrige_en_marge(prof, monkeypatch):
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    c.post(f"/epreuves/{eid}/basculer/corrige", data={"csrf": t})
+    # Fin du temps sans rendre : pendant la marge de 10 s, pas de corrigé.
+    debut = time.time()
+    monkeypatch.setattr(time, "time", lambda: debut + 10 * 60 + 3)
+    assert "Corrigé</h2>" not in adam.get(f"/e/{code}/copie").get_data(as_text=True)
+    monkeypatch.setattr(time, "time", lambda: debut + 10 * 60 + 30)
+    assert "Corrigé</h2>" in adam.get(f"/e/{code}/copie").get_data(as_text=True)
+    # Corrigé ouvert : reprise refusée.
+    c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "tous": "1", "minutes": "5"})
+    assert copie_db(app, "Adam")["fin_perso"] is None

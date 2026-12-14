@@ -13,11 +13,11 @@
   {% elif b %}
   <p>Le prof te donnera ta note.</p>
   {% endif %}
-  {% if b and not e.corrige %}
-  <p class="discret">Le corrigé s'affichera ici quand le prof l'ouvrira : <a href="">recharge la page</a> à ce moment-là.</p>
+  {% if b and not corrige %}
+  <p class="discret">Si le prof ouvre le corrigé, il s'affichera ici (<a href="">recharge la page</a>).</p>
   {% endif %}
 </div>
-{% if b and e.corrige %}
+{% if b and corrige %}
 <section class="carte" aria-labelledby="titre-corrige">
   <h2 id="titre-corrige">Corrigé</h2>
   <p class="discret">✔ = bonne réponse · ☒ = ta réponse{% if e.note_visible %} · tes points à chaque question{% endif %}.</p>
