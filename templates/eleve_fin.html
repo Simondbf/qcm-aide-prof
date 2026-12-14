@@ -4,5 +4,10 @@
 <div class="carte etroit centre">
   <h1>{{ e.titre }}</h1>
   <p>{{ message }}</p>
+  {% if b %}
+  <p class="note-finale">Ta note : <strong>{{ b.note|points(False) }} / {{ b.total|points(False) }}</strong>
+    {% if b.total %}<span class="discret">(soit {{ ((b.note / b.total * 20)|round(1))|points(False) }} / 20)</span>{% endif %}</p>
+  {% if b.penalise %}<p class="discret">Pénalité appliquée : {{ b.dehors }} s passées hors de la page.</p>{% endif %}
+  {% endif %}
 </div>
 {% endblock %}

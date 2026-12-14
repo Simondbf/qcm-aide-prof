@@ -37,6 +37,27 @@
   {% include "_suivi.html" %}
 </div>
 
+{% if e.debut %}
+<form method="post" action="{{ url_for('epreuves.ouvrir', eid=e.id) }}" class="carte">
+  <h2>Laisser reprendre ou ouvrir un rattrapage</h2>
+  <p class="aide">Panne d'internet, alerte incendie… : la copie est rouverte avec les réponses déjà données, l'élève peut revenir même depuis un autre appareil.
+    Pour un élève absent (rattrapage), le temps part quand il entre avec le code.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset>
+    <legend>Élèves</legend>
+    <label><input type="checkbox" name="tous" value="1"> <strong>Tous les élèves</strong></label>
+    {% for l in lignes %}
+    <label><input type="checkbox" name="eleves" value="{{ l.r.eleve_id }}"> {{ l.r.nom }} {{ l.r.prenom }} <span class="discret">({{ l.r.classe }} · {{ l.etat }})</span></label>
+    {% endfor %}
+  </fieldset>
+  <div class="champ">
+    <label for="minutes">Durée (minutes)</label>
+    <input id="minutes" name="minutes" type="text" inputmode="numeric" pattern="[0-9]+" required size="4" value="{{ e.duree // 60 }}">
+  </div>
+  <button type="submit">Ouvrir pour les élèves cochés</button>
+</form>
+{% endif %}
+
 <div class="zone-danger">
   {{ supprimer("ep" ~ e.id, url_for('epreuves.supprimer', eid=e.id), "Supprimer l'épreuve « " ~ e.titre ~ " » et toutes ses copies ?", "Supprimer l'épreuve") }}
 </div>

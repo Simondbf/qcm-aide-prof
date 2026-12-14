@@ -8,7 +8,9 @@
     <tr class="etat-{{ l.etat|replace(' ', '-')|replace('é', 'e') }}">
       <td>{{ l.r.classe }}</td>
       <td>{{ l.r.nom }} {{ l.r.prenom }}{% if l.r.tiers_temps %} <span class="badge" title="Tiers-temps">TT</span>{% endif %}</td>
-      <td>{{ l.etat }}{% if l.etat == "en cours" %} · {{ l.repondues }}/{{ l.nb }} répondues{% endif %}</td>
+      <td>{% if l.etat == "hors de la page" %}<strong class="alerte">⚠ hors de la page</strong>{% else %}{{ l.etat }}{% endif %}
+        {% if l.etat in ("en cours", "hors de la page") %} · {{ l.repondues }}/{{ l.nb }} répondues{% endif %}
+        {% if l.dehors >= 5 %}<span class="discret"> · {{ l.dehors }} s dehors</span>{% endif %}</td>
       <td>
         {% if l.r.jeton and l.etat not in ("rendue", "temps écoulé") %}
           {% if l.r.reconnexion %}<span class="discret">peut se reconnecter</span>

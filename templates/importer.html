@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block titre %}Importer des questions{% endblock %}
+{% block contenu %}
+<p><a href="{{ url_for('banque', bid=banque.id) }}">← {{ banque.nom }}</a></p>
+<h1>Importer des questions (Markdown)</h1>
+
+<form method="post" enctype="multipart/form-data" class="carte">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="champ">
+    <label for="texte">Colle les questions ici</label>
+    <textarea id="texte" name="texte" rows="14" spellcheck="false">{{ texte }}</textarea>
+  </div>
+  <div class="champ">
+    <label for="fichier">… ou choisis un fichier .md</label>
+    <input type="file" id="fichier" name="fichier" accept=".md,.markdown,.txt,text/markdown,text/plain">
+  </div>
+  <button type="submit" class="principal">Importer dans « {{ banque.nom }} »</button>
+</form>
+
+<section class="carte" aria-labelledby="titre-format">
+  <h2 id="titre-format">Le format</h2>
+  <pre class="exemple">## En quelle année commence la Révolution française ?
+- [x] 1789
+- [ ] 1792
+- [ ] 1815
+
+## Quels sont des symboles de la République ? {2 pts, partiel}
+- [x] Marianne
+- [x] Le coq
+- [ ] La fleur de lys</pre>
+  <ul>
+    <li>Chaque question commence par <code>##</code>. L'énoncé peut continuer sur les lignes suivantes.</li>
+    <li><code>- [x]</code> = bonne réponse, <code>- [ ]</code> = mauvaise ({{ max_choix }} réponses au maximum).</li>
+    <li>Entre accolades à la fin du titre, facultatif : les points (<code>{2 pts}</code>, 1 par défaut),
+      <code>partiel</code> pour les points partiels, <code>plusieurs</code> pour forcer plusieurs réponses possibles.</li>
+    <li>Plusieurs <code>[x]</code> = question à plusieurs bonnes réponses.</li>
+    <li>Si une question a une erreur, rien n'est importé : corrige et recommence.</li>
+  </ul>
+</section>
+
+<section class="carte" aria-labelledby="titre-ia">
+  <h2 id="titre-ia">Faire écrire les questions par une IA</h2>
+  <p>Copie ce texte dans ton IA (ChatGPT, Claude…), complète le sujet, puis colle sa réponse ci-dessus.</p>
+  <pre id="consigne-ia" class="exemple">Écris 10 questions de QCM sur [SUJET], niveau [CLASSE], en français.
+Réponds uniquement avec ce format Markdown, sans autre texte :
+- chaque question commence par "## " suivi de l'énoncé ;
+- puis chaque réponse sur une ligne : "- [x] " pour une bonne réponse, "- [ ] " pour une mauvaise ;
+- 3 ou 4 réponses par question, une seule bonne sauf si tu ajoutes "{plusieurs}" à la fin de l'énoncé ;
+- pour une question plus difficile, ajoute "{2 pts}" à la fin de l'énoncé.</pre>
+  <button type="button" class="copier" data-cible="consigne-ia">Copier la consigne</button>
+  <span class="discret" role="status" id="copie-etat"></span>
+</section>
+{% endblock %}

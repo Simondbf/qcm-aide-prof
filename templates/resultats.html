@@ -16,7 +16,15 @@
     <tr>
       <td>{{ l.r.nom }} {{ l.r.prenom }}{% if l.r.tiers_temps %} <span class="badge" title="Tiers-temps">TT</span>{% endif %}</td>
       {% if l.b %}
-      <td class="numero">{{ l.b.note|points(False) }} / {{ l.b.total|points(False) }}</td>
+      <td class="numero">{{ l.b.note|points(False) }} / {{ l.b.total|points(False) }}
+        {% if l.b.dehors >= 5 and e.penalite %}
+        <div class="discret">{{ l.b.dehors }} s hors de la page{% if l.b.penalise %} (sans pénalité : {{ l.b.brute|points(False) }}){% endif %}</div>
+        <form method="post" action="{{ url_for('epreuves.basculer_penalite', cid=l.r.id) }}" class="pas-imprime">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="lien">{{ "Annuler la pénalité" if l.b.penalise else "Remettre la pénalité" }}</button>
+        </form>
+        {% endif %}
+      </td>
       <td class="numero">{{ ((l.b.note / l.b.total * 20)|round(1))|points(False) if l.b.total else "–" }}</td>
       <td>
         <details>
@@ -40,7 +48,7 @@
         </details>
       </td>
       {% else %}
-      <td colspan="3" class="discret">absent</td>
+      <td colspan="3" class="discret">{{ "absent" if l.etat == "absent" else l.etat ~ " — la note apparaîtra quand la copie sera rendue ou le temps écoulé" }}</td>
       {% endif %}
     </tr>
   {% endfor %}

@@ -9,8 +9,13 @@
 <p class="discret">{{ questions|length }} question(s) · total {{ total|points }}. Tes réponses sont enregistrées à chaque clic.
   À la fin du temps, ta copie est envoyée automatiquement.</p>
 
+{% if e.penalite %}
+<p class="message"><strong>Reste sur cette page.</strong> Si tu la quittes (autre onglet, autre logiciel), tu perds des points
+  en proportion du temps passé ailleurs.{% if dehors %} Temps déjà passé hors de la page : {{ dehors }} s.{% endif %}</p>
+{% endif %}
 <form method="post" action="{{ url_for('epreuves.rendre', code=e.code) }}" id="copie"
-      data-enregistrer="{{ url_for('epreuves.enregistrer_auto', code=e.code) }}">
+      data-enregistrer="{{ url_for('epreuves.enregistrer_auto', code=e.code) }}"
+      data-sortie="{{ url_for('epreuves.sortie', code=e.code) }}" data-retour="{{ url_for('epreuves.retour', code=e.code) }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% for q in questions %}
   {% set i = loop.index0 %}

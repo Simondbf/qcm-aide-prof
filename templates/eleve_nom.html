@@ -11,8 +11,8 @@
       <option value="">— Choisis ton nom —</option>
       {% for classe, eleves in classes.items() %}
       <optgroup label="{{ classe }}">
-        {% for r in eleves %}
-        <option value="{{ r.eleve_id }}" {{ 'disabled' if r.jeton and not r.reconnexion }}>{{ r.nom }} {{ r.prenom }}</option>
+        {% for r, libre in eleves %}
+        <option value="{{ r.eleve_id }}" {{ 'disabled' if not libre }}>{{ r.nom }} {{ r.prenom }}</option>
         {% endfor %}
       </optgroup>
       {% endfor %}

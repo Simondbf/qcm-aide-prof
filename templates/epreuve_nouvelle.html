@@ -51,6 +51,14 @@
       <label><input type="checkbox" name="tt_retenir" value="1"> Garder cette valeur par défaut</label>
     </div>
   </fieldset>
+  <fieldset>
+    <legend>Sortie de la page</legend>
+    <label><input type="checkbox" name="penalite" value="1" {{ 'checked' if f.penalite or not f }}>
+      Retirer des points si l'élève quitte la page de l'épreuve</label>
+    <p class="aide">La note baisse en proportion du temps passé ailleurs (5 min dehors sur 20 min = −25 %).
+      Les sorties de moins de 5 secondes (notification, clic à côté) ne comptent pas.
+      Tu pourras annuler la pénalité d'un élève dans les résultats.</p>
+  </fieldset>
   <button type="submit" class="principal">Créer l'épreuve</button>
 </form>
 {% endif %}

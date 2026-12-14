@@ -87,6 +87,20 @@ if (copie) {
     etat.textContent = r?.ok ? 'Réponses enregistrées ✓' : 'Pas de connexion : tes réponses seront envoyées au prochain clic.';
   };
   copie.addEventListener('change', sauver);
+
+  // Sortie de la page : le serveur note l'heure de départ et de retour (sendBeacon part même si l'onglet se ferme).
+  const envoyerEtat = (url) => {
+    const f = new FormData();
+    f.append('csrf', copie.querySelector('[name=csrf]').value);
+    navigator.sendBeacon(url, f);
+  };
+  let dehors = false;
+  const partir = () => { if (!dehors && !envoyee) { dehors = true; envoyerEtat(copie.dataset.sortie); } };
+  const revenir = () => { if (dehors) { dehors = false; envoyerEtat(copie.dataset.retour); } };
+  window.addEventListener('blur', partir);
+  document.addEventListener('visibilitychange', () => (document.hidden ? partir() : revenir()));
+  window.addEventListener('focus', revenir);
+  envoyerEtat(copie.dataset.retour); // retour après fermeture de l'onglet ou panne
   copie.addEventListener('submit', () => { envoyee = true; });
 
   const minuteur = document.getElementById('minuteur');
@@ -102,4 +116,17 @@ if (copie) {
   };
   tic();
   setInterval(tic, 1000);
+}
+
+// Copier un texte (consigne pour l'IA).
+for (const bouton of document.querySelectorAll('.copier')) {
+  bouton.addEventListener('click', async () => {
+    const etat = document.getElementById('copie-etat');
+    try {
+      await navigator.clipboard.writeText(document.getElementById(bouton.dataset.cible).textContent);
+      etat.textContent = 'Copié ✓';
+    } catch {
+      etat.textContent = 'Copie impossible : sélectionne le texte à la main.';
+    }
+  });
 }

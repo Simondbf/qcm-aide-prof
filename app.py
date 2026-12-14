@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from flask import (Flask, abort, flash, g, redirect, render_template, request,
                    send_from_directory, session, url_for)
+from werkzeug.datastructures import MultiDict
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS epreuves (
   id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
   banque_id INTEGER REFERENCES banques ON DELETE SET NULL, titre TEXT NOT NULL,
   nb_questions INTEGER NOT NULL, duree INTEGER NOT NULL, tiers_temps INTEGER NOT NULL DEFAULT 0,
-  duree_tt INTEGER NOT NULL DEFAULT 0, code TEXT UNIQUE NOT NULL,
+  duree_tt INTEGER NOT NULL DEFAULT 0, penalite INTEGER NOT NULL DEFAULT 1, code TEXT UNIQUE NOT NULL,
   statut TEXT NOT NULL DEFAULT 'attente', debut REAL, fin REAL, cree REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS epreuve_classes (
   epreuve_id INTEGER NOT NULL REFERENCES epreuves ON DELETE CASCADE,
@@ -62,7 +63,11 @@ CREATE TABLE IF NOT EXISTS copies (
   id INTEGER PRIMARY KEY, epreuve_id INTEGER NOT NULL REFERENCES epreuves ON DELETE CASCADE,
   eleve_id INTEGER NOT NULL REFERENCES eleves ON DELETE CASCADE, jeton TEXT NOT NULL,
   tiers_temps INTEGER NOT NULL DEFAULT 0, contenu TEXT NOT NULL, reponses TEXT NOT NULL DEFAULT '{}',
-  rendue REAL, reconnexion INTEGER NOT NULL DEFAULT 0, UNIQUE (epreuve_id, eleve_id));
+  rendue REAL, reconnexion INTEGER NOT NULL DEFAULT 0,
+  sortie REAL, temps_dehors REAL NOT NULL DEFAULT 0, nb_sorties INTEGER NOT NULL DEFAULT 0,
+  penalite_annulee INTEGER NOT NULL DEFAULT 0,
+  fin_perso REAL, rattrapage INTEGER, -- reprise / rattrapage décidés par le prof
+  UNIQUE (epreuve_id, eleve_id));
 """
 FAUX_HASH = generate_password_hash(secrets.token_hex(8))
 MAX_CHOIX = 8  # au-delà, la ligne de cases ne tient plus sur la copie papier
@@ -384,6 +389,30 @@ def creer_app(data=DATA):
             "SELECT * FROM choix WHERE question_id = ? ORDER BY ordre", (qid,))] if q else []
         return render_template("question.html", banque=b, q=q, choix=choix)
 
+    @app.route("/banques/<int:bid>/importer", methods=["GET", "POST"])
+    @connecte
+    def importer(bid):
+        b = a_moi("banques", bid)
+        texte = ""
+        if request.method == "POST":
+            fichier = request.files.get("fichier")
+            texte = (fichier.read().decode("utf-8-sig", "replace") if fichier and fichier.filename
+                     else request.form.get("texte", ""))
+            questions, erreurs = lire_markdown(texte)
+            if erreurs:  # tout ou rien : le prof corrige et réimporte, sans doublons
+                flash("Rien n'a été importé. À corriger : " + " · ".join(erreurs))
+            else:
+                with db():
+                    for q in questions:
+                        qid = db().execute("INSERT INTO questions (enonce, points, multiple, partiel, banque_id) "
+                                           "VALUES (?, ?, ?, ?, ?)",
+                                           (q["enonce"], q["points"], q["multiple"], q["partiel"], bid)).lastrowid
+                        db().executemany("INSERT INTO choix (question_id, texte, correct, ordre) VALUES (?, ?, ?, ?)",
+                                         [(qid, t, c, i) for i, (t, c) in enumerate(q["choix"])])
+                flash(f"{len(questions)} question(s) importée(s).")
+                return redirect(url_for("banque", bid=bid))
+        return render_template("importer.html", banque=b, texte=texte)
+
     @app.post("/questions/<int:qid>/supprimer")
     @connecte
     def supprimer_question(qid):
@@ -452,6 +481,48 @@ def lire_question(form):
     if not multiple and nb_justes > 1:
         return "Question à une seule bonne réponse : coche une seule réponse, ou choisis « plusieurs bonnes réponses ».", donnees
     return None, donnees
+
+
+def lire_markdown(texte):
+    """Questions écrites en Markdown (par exemple par une IA). Renvoie (questions validées, erreurs).
+
+    ## Énoncé de la question {2 pts, partiel}
+    Suite de l'énoncé éventuelle.
+    - [x] bonne réponse
+    - [ ] mauvaise réponse
+    """
+    blocs = []
+    for ligne in texte.splitlines():
+        if m := re.match(r"\s*#{1,6}\s+(.*)", ligne):
+            blocs.append({"titre": m.group(1).strip(), "lignes": [], "choix": []})
+        elif not blocs:
+            continue  # texte avant la première question (introduction de l'IA) : ignoré
+        elif m := re.match(r"\s*[-*+]\s*\[([ xX])\]\s*(.*)", ligne):
+            blocs[-1]["choix"].append((m.group(2).strip(), m.group(1) in "xX"))
+        else:
+            blocs[-1]["lignes"].append(ligne.rstrip())
+    questions, erreurs = [], []
+    for n, b in enumerate(blocs, 1):
+        titre, options = b["titre"], ""
+        if m := re.search(r"\{([^{}]*)\}\s*$", titre):
+            titre, options = titre[:m.start()].strip(), m.group(1).casefold()
+        if re.fullmatch(r"(question\s*)?\d*\s*[:.)-]?", titre, re.I):
+            titre = ""  # titre générique « Question 3 » : l'énoncé est dans les lignes suivantes
+        enonce = "\n".join([titre] + b["lignes"]).strip()
+        points = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:pts?|points?)\b", options)
+        justes = [str(i) for i, (_, ok) in enumerate(b["choix"]) if ok]
+        multiple = "plusieurs" in options or len(justes) > 1
+        form = MultiDict([("enonce", enonce), ("points", points.group(1) if points else "1"),
+                          ("multiple", "1" if multiple else "0"), ("partiel", "1" if "partiel" in options else "0")]
+                         + [("choix", t) for t, _ in b["choix"]] + [("correct", i) for i in justes])
+        erreur, donnees = lire_question(form)
+        if erreur:
+            erreurs.append(f"Question {n} (« {(enonce or '?')[:50]} ») : {erreur}")
+        else:
+            questions.append(donnees)
+    if not blocs:
+        erreurs.append("Aucune question trouvée : chaque question doit commencer par une ligne « ## ».")
+    return questions, erreurs
 
 
 def enregistrer_image(fichier, dossier):

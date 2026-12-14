@@ -24,9 +24,12 @@ def test_noter():
 
 def test_limite():
     e = {"debut": 1000, "duree": 600, "duree_tt": 200, "fin": None}
-    assert limite(e, {"tiers_temps": 0}) == 1600 and limite(e, {"tiers_temps": 1}) == 1800
-    assert limite(e | {"fin": 1500}, {"tiers_temps": 1}) == 1500
-    assert limite(e | {"debut": None}, {"tiers_temps": 0}) is None
+    c = {"tiers_temps": 0, "fin_perso": None, "rattrapage": None}
+    assert limite(e, c) == 1600 and limite(e, c | {"tiers_temps": 1}) == 1800
+    assert limite(e | {"fin": 1500}, c | {"tiers_temps": 1}) == 1500
+    assert limite(e | {"debut": None}, c) is None
+    assert limite(e | {"fin": 1500}, c | {"fin_perso": 9999}) == 9999  # reprise : passe avant la fin commune
+    assert limite(e, c | {"rattrapage": 300}) is None  # rattrapage pas encore commencé
 
 
 def test_lire_reponses_ignore_les_valeurs_bidon():
@@ -48,7 +51,8 @@ def prof(tmp_path):
         c.post(f"/banques/{bid}/questions/nouvelle", data={"csrf": t, "enonce": f"Q{i}", "points": "2",
                "multiple": "0", "choix": ["juste", "faux1", "faux2"], "correct": ["0"]})
     r = c.post("/epreuves/nouvelle", data={"csrf": t, "titre": "Contrôle", "banque": bid, "nb_questions": "3",
-               "duree": "10", "classes": [cid], "tiers_temps": "1", "duree_tt": "5", "tt_retenir": "1"})
+               "duree": "10", "classes": [cid], "tiers_temps": "1", "duree_tt": "5", "tt_retenir": "1",
+               "penalite": "1"})
     eid = r.headers["Location"].rsplit("/", 1)[1]
     code = re.search(r'class="code">(\d{3}) (\d{3})', c.get(f"/epreuves/{eid}").get_data(as_text=True))
     return app, c, t, eid, code.group(1) + code.group(2)
@@ -92,6 +96,7 @@ def test_parcours_complet(prof):
     assert "Temps restant" in zola.get(f"/e/{code}/copie").get_data(as_text=True)
     c.post(f"/epreuves/{eid}/terminer", data={"csrf": t})
     assert zola.post(f"/e/{code}/enregistrer", data={"csrf": tz, "q0": "0"}).status_code == 204  # délai de grâce
+    assert "Ta note" in adam.get(f"/e/{code}/copie").get_data(as_text=True)  # l'élève voit sa note
     res = c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
     assert res.index("Adam") < res.index("Zola")
     assert "2 / 6" in res  # Adam : 1 bonne réponse sur 3 questions à 2 pts
@@ -125,3 +130,81 @@ def test_eleve_hors_classe_refuse(prof):
     tok = re.search(r'name="csrf" value="(\w+)"', el.get(f"/e/{code}").get_data(as_text=True)).group(1)
     r = el.post(f"/e/{code}", data={"csrf": tok, "eleve": "999"})
     assert "Choisis ton nom" in el.get(f"/e/{code}").get_data(as_text=True) or r.status_code == 200
+
+
+def copie_db(app, nom):
+    from commun import db
+    with app.app_context():
+        return db().execute("SELECT c.* FROM copies c JOIN eleves e ON e.id = c.eleve_id WHERE e.nom = ?",
+                            (nom,)).fetchone()
+
+
+def test_resultats_seulement_copies_fermees(prof):
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    res = c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
+    assert "/ 6" not in res and "la note apparaîtra" in res
+    adam.post(f"/e/{code}/rendre", data={"csrf": ta})
+    assert "0 / 6" in c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
+
+
+def test_penalite_sortie(prof, monkeypatch):
+    import epreuves
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    contenu = json.loads(copie_db(app, "Adam")["contenu"])
+    justes = {f"q{i}": str([ch["correct"] for ch in q["choix"]].index(1)) for i, q in enumerate(contenu)}
+    adam.post(f"/e/{code}/enregistrer", data={"csrf": ta, **justes})  # 6 / 6
+    maintenant = time.time()
+    monkeypatch.setattr(epreuves.time, "time", lambda: maintenant)
+    adam.post(f"/e/{code}/sortie", data={"csrf": ta})
+    assert "hors de la page" in c.get(f"/epreuves/{eid}/suivi").get_data(as_text=True)
+    monkeypatch.setattr(epreuves.time, "time", lambda: maintenant + 150)  # 150 s sur 600 = -25 %
+    adam.post(f"/e/{code}/retour", data={"csrf": ta})
+    adam.post(f"/e/{code}/rendre", data={"csrf": ta, **justes})
+    res = c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
+    assert "4,5 / 6" in res and "150 s hors de la page" in res
+    cid = copie_db(app, "Adam")["id"]
+    c.post(f"/copies/{cid}/penalite", data={"csrf": t})
+    assert "6 / 6" in c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
+    # Une sortie de moins de 5 s ne compte pas.
+    zola, tz, _ = entrer(app, code, "Zola Émile")
+    zola.post(f"/e/{code}/sortie", data={"csrf": tz})
+    monkeypatch.setattr(epreuves.time, "time", lambda: maintenant + 153)
+    zola.post(f"/e/{code}/retour", data={"csrf": tz})
+    assert copie_db(app, "Zola")["temps_dehors"] == 0
+
+
+def test_reprise_apres_incident(prof):
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    adam.post(f"/e/{code}/enregistrer", data={"csrf": ta, "q0": "1"})
+    c.post(f"/epreuves/{eid}/terminer", data={"csrf": t})
+    assert "copie est rendue" in adam.get(f"/e/{code}/copie").get_data(as_text=True)
+    c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "tous": "1", "minutes": "5"})
+    page = adam.get(f"/e/{code}/copie").get_data(as_text=True)
+    assert "Temps restant" in page
+    # Depuis un autre appareil (session perdue), le nom est de nouveau choisissable.
+    autre, _, r = entrer(app, code, "Adam Léa")
+    assert r.headers["Location"].endswith("/copie")
+    assert json.loads(copie_db(app, "Adam")["reponses"]) == {"0": [1]}  # réponses gardées
+
+
+def test_rattrapage(prof):
+    app, c, t, eid, code = prof
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    c.post(f"/epreuves/{eid}/terminer", data={"csrf": t})
+    from commun import db
+    with app.app_context():
+        eleve = db().execute("SELECT id FROM eleves WHERE nom = 'Zola'").fetchone()[0]
+    # Un élève non concerné ne peut pas entrer.
+    assert "Cette épreuve est terminée" in app.test_client().get(f"/e/{code}").get_data(as_text=True)
+    c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "eleves": str(eleve), "minutes": "12"})
+    assert "rattrapage ouvert" in c.get(f"/epreuves/{eid}/suivi").get_data(as_text=True)
+    zola, tz, r = entrer(app, code, "Zola Émile")
+    page = zola.get(f"/e/{code}/copie").get_data(as_text=True)
+    restant = int(re.search(r'data-restant="(\d+)"', page).group(1))
+    assert 700 < restant <= 720  # le temps part à l'arrivée de l'élève
