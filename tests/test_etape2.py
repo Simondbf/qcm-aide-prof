@@ -288,7 +288,7 @@ def test_retrait_export_et_note_en_direct(prof):
     texte = r.data.decode("utf-8-sig")
     assert r.mimetype == "text/csv" and texte.splitlines()[0].startswith("Classe;Nom")
     assert ";Adam;Léa;" in texte and ";6;6;20;" in texte
-    assert "Zola" in texte and "absent" in texte
+    assert "Zola" in texte and "pas encore entré" in texte
     assert app.test_client().get(f"/epreuves/{eid}/notes.csv").status_code == 302
 
 
@@ -416,7 +416,7 @@ def test_matieres_profil_et_intitule(prof):
 def test_dupliquer_epreuve(prof):
     app, c, t, eid, code = prof
     page = c.get(f"/epreuves/nouvelle?depuis={eid}").get_data(as_text=True)
-    assert "Copie d'une épreuve" in page and 'value="Contrôle"' in page
+    assert "Épreuve dupliquée" in page and 'value="Contrôle"' in page
     assert re.search(r'name="classes" value="\d+" checked', page) and re.search(r'name="tiers_temps" value="1" id="tiers_temps" checked', page)
     autre = app.test_client()
     inscrire(autre, "x@ecole.be")
@@ -443,3 +443,41 @@ def test_export_banque_puis_import(prof):
     autre = app.test_client()
     inscrire(autre, "x@ecole.be")
     assert autre.get(f"/banques/{bid}/export.md").status_code == 404
+
+
+def test_correctifs_parcours(prof):
+    app, c, t, eid, code = prof
+    el, te, _ = entrer(app, code, "Adam")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    # Enregistrements automatiques sur une épreuve disparue : pas comptés comme essais (pas de 429 pour la classe).
+    for _ in range(70):
+        assert el.post("/e/999999/enregistrer", data={"csrf": te}).status_code == 404
+    assert el.get(f"/e/{code}").status_code != 429
+    # Pages d'erreur en français, avec un lien.
+    page = el.get("/e/999999/copie/inconnue").get_data(as_text=True)
+    assert "Oups" in page and "/rejoindre" in page
+    # Classe ou élève non supprimables pendant l'épreuve.
+    cid = re.search(r'/classes/(\d+)', c.get("/classes").get_data(as_text=True)).group(1)
+    c.post(f"/classes/{cid}/supprimer", data={"csrf": t})
+    assert "Impossible pendant l" in c.get(f"/classes/{cid}").get_data(as_text=True)
+    # Doublons dans une même liste collée, et liste sans élève.
+    c.post(f"/classes/{cid}", data={"csrf": t, "liste": "Martin ; Léo\nmartin ; léo"})
+    from commun import db
+    with app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM eleves WHERE nom LIKE 'martin'").fetchone()[0] == 1
+    c.post(f"/classes/{cid}", data={"csrf": t, "liste": "Nom\tPrénom"})
+    assert "Aucun élève trouvé" in c.get(f"/classes/{cid}").get_data(as_text=True)
+    # Après la fin, le code reste affiché tant qu'un rattrapage est ouvert.
+    c.post(f"/epreuves/{eid}/terminer", data={"csrf": t})
+    assert 'class="code"' not in c.get(f"/epreuves/{eid}").get_data(as_text=True)
+    zola = re.search(r'name="eleves" value="(\d+)"', c.get(f"/epreuves/{eid}").get_data(as_text=True))
+    c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "eleves": zola.group(1), "minutes": "10"})
+    assert 'class="code"' in c.get(f"/epreuves/{eid}").get_data(as_text=True)
+
+
+def test_classe_vide_refusee(prof):
+    app, c, t, eid, code = prof
+    cid = c.post("/classes", data={"csrf": t, "nom": "Vide"}).headers["Location"].rsplit("/", 1)[1]
+    page = c.post("/epreuves/nouvelle", data={"csrf": t, "matiere": "Maths", "banque": "1", "nb_questions": "1",
+                  "duree": "10", "classes": [cid]}).get_data(as_text=True)
+    assert "aucun élève" in page

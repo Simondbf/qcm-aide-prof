@@ -5,8 +5,9 @@
   <h1>Rejoindre une épreuve</h1>
   <div class="champ">
     <label for="code">Code donné par le prof</label>
+    <span class="aide" id="code-aide">6 chiffres</span>
     <input id="code" name="code" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false"
-           required pattern="[0-9 ]{6,7}" class="grand" enterkeyhint="go" autofocus>
+           required pattern="[0-9 ]{6,7}" class="grand" enterkeyhint="go" autofocus aria-describedby="code-aide">
   </div>
   <button type="submit" class="principal">Rejoindre</button>
 </form>

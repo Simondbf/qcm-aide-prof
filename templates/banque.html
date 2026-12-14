@@ -2,13 +2,14 @@
 {% from "macros.html" import supprimer with context %}
 {% block titre %}{{ banque.nom }}{% endblock %}
 {% block contenu %}
-<p><a href="{{ url_for('banques') }}">← Banques</a></p>
+<p class="retour pas-imprime"><a href="{{ url_for('banques') }}">← Mes banques de questions</a></p>
 <h1>{{ banque.nom }}</h1>
 <p class="actions"><a class="bouton principal" href="{{ url_for('question', bid=banque.id) }}">Ajouter une question</a>
-  <a class="bouton" href="{{ url_for('importer', bid=banque.id) }}">Importer (Markdown, IA)</a>
+  <a class="bouton" href="{{ url_for('importer', bid=banque.id) }}">Importer des questions</a>
   {% if questions %}<a class="bouton" href="{{ url_for('exporter_banque', bid=banque.id) }}" download>Exporter pour un collègue</a>{% endif %}</p>
 <p class="aide">« Exporter » donne un fichier à envoyer à un collègue (mail, WhatsApp…) : il l'importe dans une de ses banques.
-  Rien n'est partagé par le site, les élèves n'y ont donc jamais accès. Les images ne sont pas incluses.</p>
+  Rien n'est partagé par le site, les élèves n'y ont donc jamais accès. Les images ne sont pas incluses.
+  Modifier une question ne change pas les épreuves déjà passées.</p>
 
 {% for q in questions %}
 <article class="carte question">
@@ -28,10 +29,10 @@
   </div>
 </article>
 {% else %}
-<p>Aucune question dans cette banque.</p>
+<p>Aucune question pour l'instant : « Ajouter une question », ou « Importer des questions » écrites par une IA.</p>
 {% endfor %}
 
 <div class="zone-danger">
-  {{ supprimer("b" ~ banque.id, url_for('supprimer_banque', bid=banque.id), "Supprimer la banque « " ~ banque.nom ~ " » et ses " ~ questions|length ~ " question(s) ?", "Supprimer la banque") }}
+  {{ supprimer("b" ~ banque.id, url_for('supprimer_banque', bid=banque.id), "Supprimer la banque « " ~ banque.nom ~ " » et ses " ~ questions|length ~ " question(s) ? Les épreuves déjà passées gardent leurs copies, mais tu ne pourras plus les dupliquer ni y ouvrir de rattrapage.", "Supprimer la banque") }}
 </div>
 {% endblock %}

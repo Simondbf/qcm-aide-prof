@@ -26,7 +26,7 @@
 
 {% if e.penalite %}
 <p class="message"><strong>Reste sur cette page.</strong>
-  Si tu la quittes (autre onglet, autre logiciel, notification), tu perds des points en proportion du temps passé ailleurs.{% if dehors %} Temps déjà passé hors de la page : {{ dehors }} s.{% endif %}</p>
+  Si tu la quittes (autre onglet, autre logiciel, notification), plus tu restes longtemps ailleurs, plus tu perds de points.{% if dehors %} Temps déjà passé hors de la page : {{ dehors }} s.{% endif %}</p>
 {% endif %}
 <form method="post" action="{{ url_for('epreuves.rendre', code=e.code) }}" id="copie"
       data-enregistrer="{{ url_for('epreuves.enregistrer_auto', code=e.code) }}"
@@ -35,7 +35,7 @@
   {% for q in questions %}
   {% set i = loop.index0 %}
   <fieldset class="carte question" id="q-{{ loop.index }}" tabindex="-1" aria-describedby="enonce-{{ i }}">
-    <legend><span class="visuellement-cache">Question {{ loop.index }}, {{ q.points|points }}</span></legend>
+    <legend class="visuellement-cache">Question {{ loop.index }}, {{ q.points|points }}</legend>
     <header>
       <h2>Question {{ loop.index }}</h2>
       <span class="bareme">{{ q.points|points }}</span>
@@ -43,7 +43,7 @@
     <p class="enonce" id="enonce-{{ i }}">{{ q.enonce }}</p>
     {% if q.image %}<img src="{{ url_for('image', nom=q.image) }}" alt="Image de la question {{ loop.index }}" class="illustration">{% endif %}
     {% if q.multiple %}<p class="consigne">Plusieurs réponses possibles.
-      {% if q.partiel %}<strong>Attention : une case fausse fait perdre des points.</strong>{% else %}Il faut toutes les bonnes cases et aucune fausse, sinon 0.{% endif %}</p>{% endif %}
+      {% if q.partiel %}<strong>Attention : une case fausse fait perdre des points (jamais moins de 0 à la question).</strong>{% else %}Il faut toutes les bonnes cases et aucune fausse, sinon 0.{% endif %}</p>{% else %}<p class="consigne">Une seule réponse.</p>{% endif %}
     {% for c in q.choix %}
     <label class="reponse">
       <input type="{{ 'checkbox' if q.multiple else 'radio' }}" name="q{{ i }}" value="{{ loop.index0 }}"

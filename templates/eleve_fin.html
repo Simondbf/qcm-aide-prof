@@ -8,7 +8,7 @@
   {% if b and e.note_visible %}
   <p class="note-finale">Ta note : <strong>{{ b.note|points(False) }} / {{ b.total|points(False) }}</strong>
     {% if b.total %}<span class="discret">(soit {{ ((b.note / b.total * 20)|round(1))|points(False) }} / 20)</span>{% endif %}</p>
-  {% if b.penalise %}<p class="discret">Pénalité appliquée : {{ b.dehors }} s passées hors de la page.</p>{% endif %}
+  {% if b.penalise %}<p class="discret">Points en moins : tu as passé {{ b.dehors }} secondes hors de la page.</p>{% endif %}
   {% if b.retrait %}<p class="discret">{{ b.retrait|points(False) }} point(s) retiré(s) par le prof.</p>{% endif %}
   {% elif b %}
   <p>Le prof te donnera ta note.</p>

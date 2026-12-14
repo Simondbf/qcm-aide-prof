@@ -2,12 +2,14 @@
 {% from "macros.html" import supprimer with context %}
 {% block titre %}{{ e|intitule }}{% endblock %}
 {% block contenu %}
-<p><a href="{{ url_for('epreuves.liste') }}">← Épreuves</a></p>
+<p class="retour pas-imprime"><a href="{{ url_for('epreuves.liste') }}">← Mes épreuves</a></p>
 <h1>{{ e|intitule }}</h1>
 <p class="discret">{{ e.nb_questions }} question(s) · {{ (e.duree // 60) }} min
   {% if e.tiers_temps %} · tiers-temps : +{{ e.duree_tt // 60 }} min{% endif %}</p>
 
-{% if not terminee %}
+{% if manque %}<p class="message">La banque n'a plus assez de questions pour cette épreuve : les élèves ne pourront pas entrer.
+  Ajoute des questions, ou <a href="{{ url_for('epreuves.nouvelle', depuis=e.id) }}">duplique l'épreuve</a> avec moins de questions.</p>{% endif %}
+{% if montrer_code %}
 <section class="carte rejoindre" aria-labelledby="titre-rejoindre">
   <h2 id="titre-rejoindre">Pour rejoindre</h2>
   <div class="qr">{{ qr }}</div>
@@ -31,20 +33,20 @@
     <button type="submit" class="principal">Lancer l'épreuve maintenant</button>
   </form>
   {% elif not terminee or reprises_ouvertes %}
-  {{ supprimer("fin" ~ e.id, url_for('epreuves.terminer', eid=e.id), "Terminer l'épreuve maintenant ? Toutes les copies seront fermées et envoyées.", "Terminer maintenant", valider="Terminer et fermer les copies") }}
+  {{ supprimer("fin" ~ e.id, url_for('epreuves.terminer', eid=e.id), "Terminer l'épreuve maintenant ? Toutes les copies en cours seront fermées et envoyées. Les rattrapages pas encore commencés restent ouverts.", "Terminer maintenant", valider="Terminer et fermer les copies") }}
   {% endif %}
   <a class="bouton" href="{{ url_for('epreuves.resultats', eid=e.id) }}">Résultats</a>
   <a class="bouton" href="{{ url_for('epreuves.nouvelle', depuis=e.id) }}">Dupliquer (autre classe, autre année)</a>
-  {% if not terminee %}
+  {% if not e.debut %}
   <form method="post" action="{{ url_for('epreuves.nouveau_code', eid=e.id) }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit" class="lien">Changer le code{{ " (les élèves déjà entrés devront rentrer à nouveau)" if not e.debut }}</button>
+    <button type="submit" class="lien">Changer le code (les élèves déjà entrés devront entrer à nouveau)</button>
   </form>
   {% endif %}
 </div>
 
 <section class="carte" id="reglages-eleves" aria-labelledby="titre-reglages">
-  <h2 id="titre-reglages">Ce que voient les élèves après leur copie</h2>
+  <h2 id="titre-reglages">Ce que voient les élèves après avoir rendu leur copie</h2>
   <form method="post" action="{{ url_for('epreuves.basculer', eid=e.id, champ='note_visible') }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <p>Note : <strong>{{ "visible tout de suite" if e.note_visible else "cachée" }}</strong>
@@ -54,7 +56,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <p>Corrigé : <strong>{{ "ouvert" if e.corrige else "fermé" }}</strong>
       <button type="submit" class="lien">{{ "Fermer le corrigé" if e.corrige else "Ouvrir le corrigé" }}</button></p>
-    <p class="aide">Ouvert, chaque élève qui a rendu sa copie voit ses réponses et les bonnes réponses, jusqu'à ce que tu le fermes.
+    <p class="aide">Ouvert, chaque élève qui a fini (copie rendue ou temps écoulé) voit ses réponses et les bonnes réponses, jusqu'à ce que tu le fermes.
       Attention : un élève qui a fini voit le corrigé même si d'autres composent encore. Tant qu'il est ouvert, on ne peut pas laisser reprendre une copie.</p>
   </form>
 </section>
@@ -67,9 +69,9 @@
 <form method="post" action="{{ url_for('epreuves.ouvrir', eid=e.id) }}" class="carte">
   <h2>Laisser reprendre ou ouvrir un rattrapage</h2>
   <p class="aide">Panne d'internet, alerte incendie… : la copie est rouverte avec les réponses déjà données, et le temps passé dehors pendant l'incident ne compte pas.
-    Les élèves en tiers-temps reçoivent la même proportion de temps en plus. Un élève qui a changé d'appareil doit être autorisé à revenir
+    Reprise : les élèves en tiers-temps reçoivent la même proportion de temps en plus. Rattrapage : ils ont en plus le tiers-temps de l'épreuve. Un élève qui a changé d'appareil doit être autorisé à revenir
     (« Autoriser à revenir » dans la liste), puis il tape le code de retour.
-    Pour un élève absent (rattrapage), coche son nom : le temps part quand il entre avec le code.</p>
+    Pour un élève absent (rattrapage), coche son nom : le temps part quand il entre avec le code de l'épreuve (<strong>{{ e.code[:3] }} {{ e.code[3:] }}</strong>), sans code de retour.</p>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <fieldset>
     <legend>Élèves</legend>
@@ -79,7 +81,7 @@
     {% endfor %}
   </fieldset>
   <div class="champ">
-    <label for="minutes">Temps accordé à partir de maintenant (minutes)</label>
+    <label for="minutes">Temps accordé (minutes) : à partir de maintenant pour une reprise, de son arrivée pour un rattrapage</label>
     <span class="aide">Si l'élève avait encore plus de temps, il le garde.</span>
     <input id="minutes" name="minutes" type="text" inputmode="numeric" pattern="[0-9]+" required size="4" value="{{ e.duree // 60 }}">
   </div>

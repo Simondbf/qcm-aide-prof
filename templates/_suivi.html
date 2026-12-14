@@ -1,5 +1,5 @@
 <h2>Élèves · {{ presents }} connecté(s) sur {{ lignes|length }}
-  {% if e.debut and not terminee %}<span class="discret">— épreuve en cours</span>{% elif not e.debut %}<span class="discret">— en attente du lancement</span>{% endif %}</h2>
+  {% if e.debut and not terminee %}<span class="discret">— épreuve en cours</span>{% elif not e.debut %}<span class="discret">— en attente du lancement</span>{% else %}<span class="discret">— épreuve terminée</span>{% endif %}</h2>
 <div class="defile">
 <table>
   <thead><tr><th scope="col">Classe</th><th scope="col">Élève</th><th scope="col">État</th><th scope="col"><span class="visuellement-cache">Actions</span></th></tr></thead>
@@ -15,11 +15,11 @@
         {% if l.b %} · <strong>{{ l.b.note|points(False) }} / {{ l.b.total|points(False) }}</strong>{% endif %}</td>
       <td>
         {% if l.r.jeton and l.etat not in ("rendue", "temps écoulé") %}
-          {% if l.r.reconnexion %}<span>peut revenir 10 min avec le code <strong>{{ e.code_retour }}</strong> (le même pour tous)</span>
+          {% if l.retour_jusqu %}<span>peut revenir jusqu'à {{ l.retour_jusqu|heure }} avec le code <strong>{{ e.code_retour }}</strong> (le même pour tous)</span>
           {% else %}
           <form method="post" action="{{ url_for('epreuves.debloquer', cid=l.r.id) }}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit" class="lien" aria-label="Autoriser {{ l.r.prenom }} {{ l.r.nom }} à revenir">Autoriser à revenir</button>
+            <button type="submit" class="lien" aria-label="Autoriser {{ l.r.prenom }} {{ l.r.nom }} à revenir">{{ "Autorisation expirée : autoriser à nouveau" if l.r.reconnexion else "Autoriser à revenir" }}</button>
           </form>
           {% endif %}
         {% endif %}

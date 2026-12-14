@@ -26,7 +26,7 @@
     <li>
       <a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">{{ e|intitule }}</a>
       <span class="discret">{{ e.cree|date }} ·
-        {% if terminee(e) %}terminée{% elif e.debut %}<strong>en cours</strong>{% else %}en attente · code {{ e.code }}{% endif %}</span>
+        {% if terminee(e) %}terminée{% elif e.debut %}<strong>en cours</strong>{% else %}en attente · code {{ e.code[:3] }} {{ e.code[3:] }}{% endif %}</span>
     </li>
     {% endfor %}
   </ul>

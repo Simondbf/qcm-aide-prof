@@ -6,6 +6,7 @@ import os
 import secrets
 import sqlite3
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 
@@ -149,9 +150,23 @@ def creer_app(data=DATA):
         session.permanent = True
         session.update(prof_id=prof_id, prof_nom=nom, mdp=empreinte_mdp(mdp_hash))
 
+    @app.errorhandler(400)
+    @app.errorhandler(404)
+    @app.errorhandler(429)
+    @app.errorhandler(500)
+    def erreur(err):
+        code = getattr(err, "code", 500)
+        textes = {400: "Le formulaire a expiré. Reviens en arrière, recharge la page et réessaie.",
+                  404: "Cette page n'existe pas (ou plus).",
+                  429: "Trop d'essais : attends 10 minutes avant de réessayer.",
+                  500: "Une erreur s'est produite de notre côté. Réessaie dans un instant."}
+        texte = getattr(err, "description", None) if code == 429 else None
+        eleve = request.path.startswith(("/e/", "/rejoindre"))
+        return render_template("erreur.html", eleve=eleve, texte=texte or textes.get(code, textes[500])), code
+
     @app.errorhandler(413)
     def trop_lourd(_):
-        flash("Fichier trop lourd (5 Mo maximum). Réduis l'image et réessaie.")
+        flash("Fichier trop lourd (5 Mo maximum). Choisis un fichier plus petit (ou réduis l'image) et réessaie : ce que tu avais tapé n'a pas été gardé.")
         return redirect(request.referrer or url_for("accueil"))
 
     @app.template_filter("intitule")
@@ -162,10 +177,14 @@ def creer_app(data=DATA):
     def filtre_date(ts):
         return time.strftime("%d/%m/%Y", time.localtime(ts))
 
+    @app.template_filter("heure")
+    def filtre_heure(ts):
+        return time.strftime("%H h %M", time.localtime(ts))
+
     @app.template_filter("points")
     def filtre_points(n, unite=True):
         texte = f"{n:g}".replace(".", ",")
-        return f"{texte} pt{'s' if n > 1 else ''}" if unite else texte
+        return f"{texte} pt{'s' if n >= 2 else ''}" if unite else texte
 
     @app.context_processor
     def contexte():
@@ -208,7 +227,7 @@ def creer_app(data=DATA):
                         cur = db().execute("INSERT INTO profs (email, nom, mdp, matieres) VALUES (?, ?, ?, ?)",
                                            (email, nom, generate_password_hash(mdp), "\n".join(matieres)))
                 except sqlite3.IntegrityError:
-                    flash("Un compte existe déjà avec cet email.")
+                    flash("Un compte existe déjà avec cette adresse e-mail.")
                 else:
                     ouvrir_session(cur.lastrowid, nom, db().execute("SELECT mdp FROM profs WHERE id = ?", (cur.lastrowid,)).fetchone()[0])
                     return redirect(url_for("accueil"))
@@ -233,7 +252,7 @@ def creer_app(data=DATA):
                 return redirect(url_for("accueil"))
             maintenant = time.time()
             echecs[email] = (n + 1, depuis) if maintenant - depuis < ECHECS_DUREE else (1, maintenant)
-            flash("Email ou mot de passe incorrect.")
+            flash("Adresse e-mail ou mot de passe incorrect.")
         return render_template("connexion.html")
 
     @app.route("/mot-de-passe-oublie", methods=["GET", "POST"])
@@ -253,13 +272,13 @@ def creer_app(data=DATA):
                 try:
                     mail.envoyer(email, "Nouveau mot de passe — QCM profs",
                                  f"Bonjour,\n\nPour choisir un nouveau mot de passe, ouvre ce lien (valable 1 heure) :\n"
-                                 f"{lien}\n\nSi tu n'as rien demandé, ignore ce message.")
+                                 f"{lien}\n\nSi tu n'as rien demandé, ignore ce message.\n\n— QCM profs, {url_for('accueil', _external=True)}")
                 except OSError as e:
                     app.logger.error("Envoi Brevo impossible : %s", e)
                     flash("L'e-mail n'a pas pu partir. Réessaie dans quelques minutes.")
                     return render_template("mdp_oublie.html")
             # Même message que le compte existe ou non : on ne révèle pas qui est inscrit.
-            flash("Si un compte existe avec cet email, un lien vient d'y être envoyé (pense aux indésirables).")
+            flash("Si un compte existe avec cette adresse e-mail, un lien vient d'y être envoyé (regarde aussi dans les courriers indésirables).")
             return redirect(url_for("connexion"))
         return render_template("mdp_oublie.html")
 
@@ -268,7 +287,7 @@ def creer_app(data=DATA):
         r = db().execute("SELECT * FROM reinitialisations WHERE hash = ? AND expire > ?",
                          (hacher(jeton), time.time())).fetchone()
         if not r:
-            flash("Ce lien n'est plus valable. Redemande un nouveau mot de passe.")
+            flash("Ce lien n'est plus valable : il sert une seule fois et dure 1 heure. Demande un nouveau lien ci-dessous.")
             return redirect(url_for("mdp_oublie"))
         if request.method == "POST":
             mdp = request.form.get("mdp", "")
@@ -351,7 +370,14 @@ def creer_app(data=DATA):
             deja = {(e["nom"].casefold(), e["prenom"].casefold()) for e in
                     db().execute("SELECT nom, prenom FROM eleves WHERE classe_id = ?", (cid,))}
             doublons = [f"{n} {p}" for n, p in eleves if (n.casefold(), p.casefold()) in deja]
-            eleves = [(n, p) for n, p in eleves if (n.casefold(), p.casefold()) not in deja]
+            nouveaux = []
+            for n, p in eleves:
+                if (n.casefold(), p.casefold()) not in deja:
+                    deja.add((n.casefold(), p.casefold()))
+                    nouveaux.append((n, p))
+            eleves = nouveaux
+            if not eleves and not erreurs and not doublons:
+                flash("Aucun élève trouvé dans le texte collé.")
             if doublons:
                 flash("Déjà dans la classe, non ajouté(s) : " + ", ".join(doublons))
             with db():
@@ -371,6 +397,13 @@ def creer_app(data=DATA):
             return redirect(url_for("classe", cid=cid))
         return render_template("classe.html", classe=c, eleves=eleves_de(cid))
 
+    def en_cours(cid):
+        """Intitulé d'une épreuve lancée et pas finie de cette classe : la supprimer effacerait des copies en train d'être remplies."""
+        e = db().execute("SELECT e.* FROM epreuves e JOIN epreuve_classes ec ON ec.epreuve_id = e.id WHERE ec.classe_id = ? "
+                         "AND e.debut IS NOT NULL AND e.fin IS NULL AND ? < e.debut + e.duree + e.duree_tt + 60",
+                         (cid, time.time())).fetchone()
+        return e and intitule(e)
+
     def eleves_de(cid):
         return db().execute("SELECT * FROM eleves WHERE classe_id = ? ORDER BY nom COLLATE FR, prenom COLLATE FR",
                             (cid,)).fetchall()
@@ -379,6 +412,9 @@ def creer_app(data=DATA):
     @connecte
     def supprimer_classe(cid):
         a_moi("classes", cid)
+        if en_cours(cid):
+            flash(f"Impossible pendant l'épreuve « {en_cours(cid)} » : attends qu'elle soit terminée.")
+            return redirect(url_for("classe", cid=cid))
         with db():
             db().execute("DELETE FROM classes WHERE id = ?", (cid,))
         flash("Classe supprimée.")
@@ -388,6 +424,9 @@ def creer_app(data=DATA):
     @connecte
     def supprimer_eleve(eid):
         e = a_moi("eleves", eid)
+        if en_cours(e["classe_id"]):
+            flash(f"Impossible pendant l'épreuve « {en_cours(e['classe_id'])} » : attends qu'elle soit terminée.")
+            return redirect(url_for("classe", cid=e["classe_id"]))
         with db():
             db().execute("DELETE FROM eleves WHERE id = ?", (eid,))
         flash("Élève supprimé(e).")
@@ -402,7 +441,7 @@ def creer_app(data=DATA):
         elif request.method == "POST":
             with db():
                 cur = db().execute("INSERT INTO banques (prof_id, nom) VALUES (?, ?)",
-                                   (session["prof_id"], request.form["nom"].strip()))
+                                   (session["prof_id"], " ".join(request.form["nom"].split())[:100]))
             return redirect(url_for("banque", bid=cur.lastrowid))
         lignes = db().execute(
             "SELECT b.*, COUNT(q.id) AS n, COALESCE(SUM(q.points), 0) AS total FROM banques b "
@@ -542,7 +581,7 @@ def hacher(jeton):
 def lire_liste(texte):
     """Lignes « Nom ; Prénom » ou « Nom<TAB>Prénom » (copier-coller depuis un tableur)."""
     eleves, erreurs = [], []
-    for ligne in texte.splitlines():
+    for ligne in unicodedata.normalize("NFC", texte).splitlines():  # NFC : accents décomposés d'un copier-coller Mac
         if not ligne.strip():
             continue
         parts = [" ".join(p.split()) for p in (ligne.split("\t") if "\t" in ligne else ligne.split(";"))]

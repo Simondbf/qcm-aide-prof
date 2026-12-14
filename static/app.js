@@ -96,8 +96,8 @@ if (copie) {
     etat.textContent = 'Enregistrement…';
     const r = await fetch(copie.dataset.enregistrer, { method: 'POST', body: corps }).catch(() => null);
     if (r?.ok) enAttente.clear();
-    if (r?.status === 409) location.reload(); // copie fermée (temps écoulé ou épreuve terminée)
-    etat.textContent = r?.ok ? 'Réponses enregistrées ✓' : 'Pas de connexion : tes réponses seront envoyées au prochain clic.';
+    if (r?.status === 409 || r?.status === 404) location.reload(); // copie fermée, ou épreuve supprimée / reprise ailleurs
+    etat.textContent = r?.ok ? 'Réponses enregistrées ✓' : 'Pas de connexion : tes réponses seront renvoyées à ton prochain clic. Ne ferme pas la page.';
   };
   copie.addEventListener('change', sauver);
 
@@ -175,7 +175,7 @@ if (copie) {
     minuteur.textContent = `${Math.floor(reste / 60)} min ${String(reste % 60).padStart(2, '0')} s`;
     minuteur.closest('.minuteur').classList.toggle('bientot', reste <= 60);
     if (reste === 300 || reste === 60) {
-      document.getElementById('annonce').textContent = reste === 300 ? 'Plus que 5 minutes.' : 'Plus que 1 minute.';
+      document.getElementById('annonce').textContent = reste === 300 ? 'Plus que 5 minutes.' : "Plus qu'une minute.";
     }
     if (reste === 0 && !envoyee) {
       parMinuteur = true;
@@ -196,7 +196,7 @@ const attente = document.getElementById('attente');
 if (attente) {
   setInterval(async () => {
     const r = await fetch(attente.dataset.etat).catch(() => null);
-    if (r?.ok && (await r.json()).commencee) location.reload();
+    if (r?.status === 404 || (r?.ok && (await r.json()).commencee)) location.reload();
   }, 3000);
 }
 
@@ -224,7 +224,6 @@ for (const bouton of document.querySelectorAll('.copier')) {
 // Thème clair / sombre forcé (profil) : stocké sur l'appareil, reflété dans <meta name="color-scheme">.
 {
   const meta = document.querySelector('meta[name="color-scheme"]');
-  const systeme = matchMedia("(prefers-color-scheme: dark)");
   const choix = document.getElementById("choix-theme");
   const lire = () => { try { return localStorage.getItem("theme") || ""; } catch { return ""; } };
   const appliquer = (v) => { meta.content = v || "light dark"; };
@@ -232,15 +231,24 @@ for (const bouton of document.querySelectorAll('.copier')) {
   function cocher() {
     if (!choix) return;
     choix.querySelector(`input[value="${lire()}"]`).checked = true;
-    choix.querySelector("[data-theme-systeme]").textContent = systeme.matches ? "sombre" : "clair";
   }
   if (choix) {
     choix.hidden = false;
     cocher();
-    systeme.addEventListener("change", cocher);
     choix.addEventListener("change", (e) => {
       try { e.target.value ? localStorage.setItem("theme", e.target.value) : localStorage.removeItem("theme"); } catch {}
       appliquer(e.target.value);
     });
   }
 }
+
+// Double clic sur « Créer », « Ajouter »… : un seul envoi. La copie élève gère son propre envoi.
+document.addEventListener('submit', (ev) => {
+  const bouton = ev.submitter;
+  if (ev.defaultPrevented || !bouton || ev.target.id === 'copie') return;
+  setTimeout(() => { bouton.disabled = true; }); // après l'envoi, pour garder name=value du bouton
+  setTimeout(() => { bouton.disabled = false; }, 4000); // téléchargement (CSV) : la page ne change pas
+});
+window.addEventListener('pageshow', () => {
+  for (const b of document.querySelectorAll('button:disabled')) b.disabled = false;
+});

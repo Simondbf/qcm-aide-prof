@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block titre %}Oups{% endblock %}
+{% block contenu %}
+<div class="carte etroit centre">
+  <h1>Oups</h1>
+  <p>{{ texte }}</p>
+  <p><a class="bouton" href="{{ url_for('epreuves.rejoindre') if eleve else url_for('accueil') }}">{{ "Retour à la page du code" if eleve else "Retour à l'accueil" }}</a></p>
+</div>
+{% endblock %}

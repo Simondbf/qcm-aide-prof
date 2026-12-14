@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block titre %}Importer des questions{% endblock %}
 {% block contenu %}
-<p><a href="{{ url_for('banque', bid=banque.id) }}">← {{ banque.nom }}</a></p>
-<h1>Importer des questions (Markdown)</h1>
+<p class="retour pas-imprime"><a href="{{ url_for('banque', bid=banque.id) }}">← {{ banque.nom }}</a></p>
+<h1>Importer des questions</h1>
+<p>Questions écrites par une IA, ou fichier exporté par un collègue.</p>
 
 <form method="post" enctype="multipart/form-data" class="carte">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -11,7 +12,7 @@
     <textarea id="texte" name="texte" rows="14" spellcheck="false">{{ texte }}</textarea>
   </div>
   <div class="champ">
-    <label for="fichier">… ou choisis un fichier .md</label>
+    <label for="fichier">… ou choisis un fichier .md (par exemple celui d'un collègue)</label>
     <input type="file" id="fichier" name="fichier" accept=".md,.markdown,.txt,text/markdown,text/plain">
   </div>
   <button type="submit" class="principal">Importer dans « {{ banque.nom }} »</button>
@@ -19,6 +20,7 @@
 
 <section class="carte" aria-labelledby="titre-format">
   <h2 id="titre-format">Le format</h2>
+  <p>C'est du texte simple (on l'appelle « Markdown ») : quelques signes repèrent les questions et les réponses.</p>
   <pre class="exemple">## En quelle année commence la Révolution française ?
 - [x] 1789
 - [ ] 1792
@@ -30,23 +32,25 @@
 - [ ] La fleur de lys</pre>
   <ul>
     <li>Chaque question commence par <code>##</code>. L'énoncé peut continuer sur les lignes suivantes.</li>
-    <li><code>- [x]</code> = bonne réponse, <code>- [ ]</code> = mauvaise ({{ max_choix }} réponses au maximum).</li>
-    <li>Entre accolades à la fin du titre, facultatif : les points (<code>{2 pts}</code>, 1 par défaut),
-      <code>partiel</code> pour les points partiels, <code>plusieurs</code> pour forcer plusieurs réponses possibles.</li>
+    <li><code>- [x]</code> = bonne réponse, <code>- [ ]</code> (avec un espace entre les crochets) = mauvaise ({{ max_choix }} réponses au maximum).</li>
+    <li>Facultatif, dans <strong>une seule</strong> paire d'accolades à la fin de l'énoncé, séparés par des virgules : les points
+      (<code>{2 pts}</code>, 1 par défaut), <code>partiel</code> pour les points partiels, <code>plusieurs</code> pour des cases à cocher
+      même s'il n'y a qu'une bonne réponse. Exemple : <code>{2 pts, plusieurs}</code>.</li>
     <li>Plusieurs <code>[x]</code> = question à plusieurs bonnes réponses.</li>
-    <li>Si une question a une erreur, rien n'est importé : corrige et recommence.</li>
+    <li>Si une question a une erreur, rien n'est importé : le texte reste dans la zone, corrige-le et importe à nouveau.</li>
   </ul>
 </section>
 
 <section class="carte" aria-labelledby="titre-ia">
   <h2 id="titre-ia">Faire écrire les questions par une IA</h2>
-  <p>Copie ce texte dans ton IA (ChatGPT, Claude…), complète le sujet, puis colle sa réponse ci-dessus.</p>
+  <p>Copie ce texte dans ton IA (ChatGPT, Claude…), remplace [SUJET] et [CLASSE], puis colle sa réponse dans la zone ci-dessus.</p>
   <pre id="consigne-ia" class="exemple">Écris 10 questions de QCM sur [SUJET], niveau [CLASSE], en français.
 Réponds uniquement avec ce format Markdown, sans autre texte :
 - chaque question commence par "## " suivi de l'énoncé ;
 - puis chaque réponse sur une ligne : "- [x] " pour une bonne réponse, "- [ ] " pour une mauvaise ;
-- 3 ou 4 réponses par question, une seule bonne sauf si tu ajoutes "{plusieurs}" à la fin de l'énoncé ;
-- pour une question plus difficile, ajoute "{2 pts}" à la fin de l'énoncé.</pre>
+- 3 ou 4 réponses par question, une seule bonne en général ;
+- options facultatives, toutes dans UNE seule paire d'accolades à la fin de l'énoncé, séparées par des virgules :
+  "{2 pts}" pour une question plus difficile, "{plusieurs}" s'il y a plusieurs bonnes réponses, ou les deux : "{2 pts, plusieurs}".</pre>
   <button type="button" class="copier" data-cible="consigne-ia">Copier la consigne</button>
   <span class="discret" role="status" id="copie-etat"></span>
 </section>

@@ -9,13 +9,13 @@
   <li>
     <a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">{{ e|intitule }}</a>
     <span class="discret">{{ e.cree|date }} ·
-      {% if terminee(e) %}terminée{% elif e.debut %}en cours{% else %}en attente · code {{ e.code }}{% endif %}
+      {% if terminee(e) %}terminée{% elif e.debut %}en cours{% else %}en attente · code {{ e.code[:3] }} {{ e.code[3:] }}{% endif %}
       · {{ e.n }} copie(s)
     </span>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<p>Aucune épreuve pour l'instant.</p>
+<p>Aucune épreuve pour l'instant. Il te faut une classe avec ses élèves et une banque de questions, puis « Nouvelle épreuve ».</p>
 {% endif %}
 {% endblock %}

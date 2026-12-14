@@ -2,25 +2,26 @@
 {% from "macros.html" import detail %}
 {% block titre %}Résultats · {{ e|intitule }}{% endblock %}
 {% block contenu %}
-<p class="pas-imprime"><a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">← {{ e|intitule }}</a></p>
+<p class="retour pas-imprime"><a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">← {{ e|intitule }}</a></p>
 <h1>Résultats · {{ e|intitule }}</h1>
 {% if not terminee %}<p class="message pas-imprime">L'épreuve n'est pas terminée : ces notes peuvent encore changer.</p>{% endif %}
 <p class="pas-imprime actions"><button type="button" class="imprimer">Imprimer</button>
   <a class="bouton" href="{{ url_for('epreuves.exporter', eid=e.id) }}" download>Exporter les notes (Excel / CSV)</a></p>
 
+<p class="discret">Détail : ✔ = bonne réponse · ☒ = cochée par l'élève.</p>
 {% for classe, groupe in groupes %}
 <h2>{{ classe }}</h2>
 <div class="defile">
 <table>
-  <thead><tr><th scope="col">Élève</th><th scope="col">Note</th><th scope="col">Sur 20</th><th scope="col">Détail</th></tr></thead>
+  <thead><tr><th scope="col">Élève</th><th scope="col">Note</th><th scope="col">Sur 20</th></tr></thead>
   <tbody>
   {% for l in groupe %}
     <tr id="eleve-{{ l.r.eleve_id }}">
       <td>{{ l.r.nom }} {{ l.r.prenom }}{% if l.r.tiers_temps %} <span class="badge" title="Tiers-temps">TT</span>{% endif %}</td>
       {% if l.b %}
-      <td class="numero">{{ l.b.note|points(False) }} / {{ l.b.total|points(False) }}
+      <td><strong class="numero">{{ l.b.note|points(False) }} / {{ l.b.total|points(False) }}</strong>
         {% if l.b.penalise or l.r.penalite_annulee %}
-        <div class="discret">{{ l.b.dehors }} s hors de la page{% if l.b.penalise %} (sans pénalité : {{ l.b.brute|points(False) }}){% endif %}</div>
+        <div class="discret">{{ l.b.dehors }} s hors de la page{% if l.b.penalise %} (note sans pénalité : {{ l.b.brute|points(False) }}){% endif %}</div>
         <form method="post" action="{{ url_for('epreuves.basculer_penalite', cid=l.r.id) }}" class="pas-imprime">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button type="submit" class="lien" aria-label="{{ ('Annuler la pénalité de ' if l.b.penalise else 'Remettre la pénalité de ') ~ l.r.prenom ~ ' ' ~ l.r.nom }}">{{ "Annuler la pénalité" if l.b.penalise else "Remettre la pénalité" }}</button>
@@ -34,19 +35,22 @@
             <label for="retrait-{{ l.r.id }}">Points retirés à {{ l.r.prenom }} {{ l.r.nom }}</label>
             <input id="retrait-{{ l.r.id }}" name="retrait" inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" size="4" value="{{ l.b.retrait|points(False) if l.b.retrait else '' }}" placeholder="0">
             <button type="submit">Enregistrer</button>
-            <button type="submit" name="zero" value="1" class="lien">Mettre 0</button>
+            <button type="submit" name="zero" value="1" class="lien">Mettre la note à 0</button>
+            <p class="aide">Pour annuler un retrait, mets 0 et enregistre.</p>
           </form>
         </details>
       </td>
       <td class="numero">{{ ((l.b.note / l.b.total * 20)|round(1))|points(False) if l.b.total else "–" }}</td>
-      <td>
+    </tr>
+    <tr class="ligne-detail">
+      <td colspan="3">
         <details>
-          <summary>{{ l.b.repondues }}/{{ l.b.detail|length }} répondues{% if not l.r.rendue %} · non rendue{% endif %}</summary>
+          <summary>Détail : {{ l.b.repondues }}/{{ l.b.detail|length }} répondues{% if not l.r.rendue %} · temps écoulé{% endif %}</summary>
           {{ detail(l.b) }}
         </details>
       </td>
       {% else %}
-      <td colspan="3" class="discret">{{ "absent" if l.etat == "absent" else l.etat ~ " — la note apparaîtra quand la copie sera rendue ou le temps écoulé" }}</td>
+      <td colspan="2" class="discret">{{ "absent" if l.etat == "absent" else l.etat ~ " — la note apparaîtra quand la copie sera rendue ou le temps écoulé" }}</td>
       {% endif %}
     </tr>
   {% endfor %}

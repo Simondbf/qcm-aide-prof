@@ -9,7 +9,7 @@
   <p class="message"><strong>Avant de commencer : mets ton appareil en « Ne pas déranger »</strong> et ferme les autres onglets.
     Pendant l'épreuve, chaque seconde passée hors de la page (autre onglet, autre logiciel, notification) fait perdre des points.</p>
   {% endif %}
-  <p>L'épreuve commence quand le prof la lance : cette page s'ouvrira toute seule.</p>
+  <p>L'épreuve commence quand le prof la lance : ta copie s'ouvrira toute seule. Ne ferme pas cette page.</p>
   <p class="discret">{{ e.nb_questions }} question(s) · {{ (e.duree + (e.duree_tt if c.tiers_temps else 0)) // 60 }} min
     {%- if c.tiers_temps %} (tiers-temps compris){% endif %}</p>
 </div>
