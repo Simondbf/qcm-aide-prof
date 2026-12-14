@@ -11,3 +11,24 @@
   </form>
 </dialog>
 {% endmacro %}
+
+{# Copie corrigée : pour le prof (résultats) et pour l'élève (corrigé ouvert par le prof). #}
+{% macro detail(b, coche="cochée par l'élève", avec_points=True) %}
+<ol class="detail">
+{% for q in b.detail %}
+  <li>
+    <p class="enonce">{{ q.enonce }}{% if avec_points %} <strong>{{ q.obtenu|points(False) }} / {{ q.points|points }}</strong>{% endif %}</p>
+    {% if q.image %}<img src="{{ url_for('image', nom=q.image) }}" alt="Image de la question {{ loop.index }}" class="illustration">{% endif %}
+    <ul class="choix">
+    {% for c in q.choix %}
+      <li class="{{ 'juste' if c.correct }}{{ ' fausse' if loop.index0 in q.coches and not c.correct }}">
+        {{ "☒" if loop.index0 in q.coches else "☐" }} {{ c.texte }}
+        {% if c.correct %}<span class="visuellement-cache">(bonne réponse)</span> ✔{% endif %}
+        {% if loop.index0 in q.coches %}<span class="visuellement-cache">({{ coche }})</span>{% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  </li>
+{% endfor %}
+</ol>
+{% endmacro %}

@@ -24,6 +24,9 @@ IMAGES = DATA / "images"
 # Signatures des formats d'image acceptés (on ne se fie pas à l'extension envoyée).
 SIGNATURES = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"RIFF": "webp"}
 
+AJOUTS = [("epreuves", "note_visible", "INTEGER NOT NULL DEFAULT 1"),
+          ("epreuves", "corrige", "INTEGER NOT NULL DEFAULT 0")]
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profs (
   id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, nom TEXT NOT NULL,
@@ -56,7 +59,8 @@ CREATE TABLE IF NOT EXISTS epreuves (
   nb_questions INTEGER NOT NULL, duree INTEGER NOT NULL, tiers_temps INTEGER NOT NULL DEFAULT 0,
   duree_tt INTEGER NOT NULL DEFAULT 0, penalite INTEGER NOT NULL DEFAULT 1, code TEXT UNIQUE NOT NULL,
   statut TEXT NOT NULL DEFAULT 'attente', debut REAL, fin REAL, cree REAL NOT NULL,
-  code_retour TEXT); -- code à 4 chiffres, le même pour tous les élèves autorisés à revenir
+  code_retour TEXT, -- code à 4 chiffres, le même pour tous les élèves autorisés à revenir
+  note_visible INTEGER NOT NULL DEFAULT 1, corrige INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS epreuve_classes (
   epreuve_id INTEGER NOT NULL REFERENCES epreuves ON DELETE CASCADE,
   classe_id INTEGER NOT NULL REFERENCES classes ON DELETE CASCADE, PRIMARY KEY (epreuve_id, classe_id));
@@ -93,6 +97,10 @@ def creer_app(data=DATA):
         PERMANENT_SESSION_LIFETIME=timedelta(days=14))
     with sqlite3.connect(data / "qcm.db") as c:
         c.executescript(SCHEMA)
+        # Colonnes ajoutées après coup : CREATE TABLE IF NOT EXISTS ne les crée pas dans une base existante.
+        for table, col, defn in AJOUTS:
+            if col not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {defn}")
 
     @app.teardown_appcontext
     def fermer(_):

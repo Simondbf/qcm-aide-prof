@@ -342,3 +342,37 @@ def test_export_securise(prof):
     cid = copie_db(app, "Adam")["id"]
     assert autre.post(f"/copies/{cid}/retrait", data={"csrf": tok, "retrait": "1"}).status_code == 404
     assert autre.post(f"/copies/{cid}/debloquer", data={"csrf": tok}).status_code == 404
+
+
+def test_note_cachee_et_corrige(prof):
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    adam.post(f"/e/{code}/rendre", data={"csrf": ta})
+    fin = adam.get(f"/e/{code}/copie").get_data(as_text=True)
+    assert "Ta note" in fin and "Corrigé</h2>" not in fin and "recharge la page" in fin
+    c.post(f"/epreuves/{eid}/basculer/note_visible", data={"csrf": t})
+    c.post(f"/epreuves/{eid}/basculer/corrige", data={"csrf": t})
+    # L'élève rescanne le QR : il retombe sur sa page de fin, sans note mais avec le corrigé.
+    fin = adam.get(f"/e/{code}", follow_redirects=True).get_data(as_text=True)
+    assert "Ta note" not in fin and "Le prof te donnera ta note" in fin
+    assert "Corrigé</h2>" in fin and "(ta réponse)" not in fin and "✔" in fin and " / 2" not in fin
+    c.post(f"/epreuves/{eid}/basculer/corrige", data={"csrf": t})
+    assert "Corrigé</h2>" not in adam.get(f"/e/{code}/copie").get_data(as_text=True)
+    assert c.post(f"/epreuves/{eid}/basculer/titre", data={"csrf": t}).status_code == 404
+    autre = app.test_client()
+    inscrire(autre, "x@ecole.be")
+    assert autre.post(f"/epreuves/{eid}/basculer/corrige", data={"csrf": csrf(autre, "/banques")}).status_code == 404
+
+
+def test_migration_ajoute_les_colonnes(tmp_path):
+    import sqlite3
+    from app import creer_app
+    with sqlite3.connect(tmp_path / "qcm.db") as db:
+        db.execute("CREATE TABLE epreuves (id INTEGER PRIMARY KEY, prof_id INTEGER, banque_id INTEGER, titre TEXT, "
+                   "nb_questions INTEGER, duree INTEGER, tiers_temps INTEGER, duree_tt INTEGER, penalite INTEGER, "
+                   "code TEXT, statut TEXT, debut REAL, fin REAL, cree REAL, code_retour TEXT)")
+    creer_app(tmp_path)
+    with sqlite3.connect(tmp_path / "qcm.db") as db:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(epreuves)")}
+    assert {"note_visible", "corrige"} <= cols

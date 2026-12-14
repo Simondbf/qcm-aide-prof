@@ -264,6 +264,18 @@ def terminer(eid):
     return redirect(url_for("epreuves.resultats", eid=eid))
 
 
+@bp.post("/epreuves/<int:eid>/basculer/<champ>")
+@connecte
+def basculer(eid, champ):
+    """Note visible par les élèves, corrigé ouvert : le prof allume ou éteint."""
+    if champ not in ("note_visible", "corrige"):
+        abort(404)
+    a_moi("epreuves", eid)
+    with db():
+        db().execute(f"UPDATE epreuves SET {champ} = 1 - {champ} WHERE id = ?", (eid,))
+    return redirect(url_for("epreuves.epreuve", eid=eid) + "#reglages-eleves")
+
+
 @bp.post("/epreuves/<int:eid>/ouvrir")
 @connecte
 def ouvrir(eid):
@@ -458,10 +470,8 @@ def eleve(code):
     if not e:
         return redirect(url_for("epreuves.rejoindre"))
     c = ma_copie(e)
-    if c and not fermee(e, c):
+    if c:  # un appareil par élève : il retrouve sa copie, ou sa page de fin (note, corrigé)
         return redirect(url_for("epreuves.copie", code=code))
-    if c:  # copie rendue : l'appareil peut servir à un autre élève (deux groupes qui se suivent)
-        session["copies"] = {k: v for k, v in session.get("copies", {}).items() if k != code}
     eleves = eleves_epreuve(e["id"])
     if terminee(e) and not any(r["reconnexion"] for r in eleves):
         return render_template("eleve_fin.html", eleve=True, e=e, message="Cette épreuve est terminée.")

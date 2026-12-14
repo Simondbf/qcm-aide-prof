@@ -1,14 +1,27 @@
 {% extends "base.html" %}
+{% from "macros.html" import detail %}
 {% block titre %}{{ e.titre }}{% endblock %}
 {% block contenu %}
 <div class="carte etroit centre">
   <h1>{{ e.titre }}</h1>
   <p>{{ message }}</p>
-  {% if b %}
+  {% if b and e.note_visible %}
   <p class="note-finale">Ta note : <strong>{{ b.note|points(False) }} / {{ b.total|points(False) }}</strong>
     {% if b.total %}<span class="discret">(soit {{ ((b.note / b.total * 20)|round(1))|points(False) }} / 20)</span>{% endif %}</p>
   {% if b.penalise %}<p class="discret">Pénalité appliquée : {{ b.dehors }} s passées hors de la page.</p>{% endif %}
   {% if b.retrait %}<p class="discret">{{ b.retrait|points(False) }} point(s) retiré(s) par le prof.</p>{% endif %}
+  {% elif b %}
+  <p>Le prof te donnera ta note.</p>
+  {% endif %}
+  {% if b and not e.corrige %}
+  <p class="discret">Le corrigé s'affichera ici quand le prof l'ouvrira : <a href="">recharge la page</a> à ce moment-là.</p>
   {% endif %}
 </div>
+{% if b and e.corrige %}
+<section class="carte" aria-labelledby="titre-corrige">
+  <h2 id="titre-corrige">Corrigé</h2>
+  <p class="discret">✔ = bonne réponse · ☒ = ta réponse{% if e.note_visible %} · tes points à chaque question{% endif %}.</p>
+  {{ detail(b, coche="ta réponse", avec_points=e.note_visible) }}
+</section>
+{% endif %}
 {% endblock %}

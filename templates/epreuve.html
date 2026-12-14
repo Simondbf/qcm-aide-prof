@@ -42,6 +42,22 @@
   {% endif %}
 </div>
 
+<section class="carte" id="reglages-eleves" aria-labelledby="titre-reglages">
+  <h2 id="titre-reglages">Ce que voient les élèves après leur copie</h2>
+  <form method="post" action="{{ url_for('epreuves.basculer', eid=e.id, champ='note_visible') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>Note : <strong>{{ "visible tout de suite" if e.note_visible else "cachée" }}</strong>
+      <button type="submit" class="lien">{{ "Cacher la note" if e.note_visible else "Montrer la note" }}</button></p>
+  </form>
+  <form method="post" action="{{ url_for('epreuves.basculer', eid=e.id, champ='corrige') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>Corrigé : <strong>{{ "ouvert" if e.corrige else "fermé" }}</strong>
+      <button type="submit" class="lien">{{ "Fermer le corrigé" if e.corrige else "Ouvrir le corrigé" }}</button></p>
+    <p class="aide">Ouvert, chaque élève qui a rendu sa copie voit ses réponses et les bonnes réponses, jusqu'à ce que tu le fermes.
+      Attention : un élève qui a fini voit le corrigé même si d'autres composent encore.</p>
+  </form>
+</section>
+
 <div id="suivi" data-suivi="{{ url_for('epreuves.suivi', eid=e.id) }}" aria-live="off">
   {% include "_suivi.html" %}
 </div>
