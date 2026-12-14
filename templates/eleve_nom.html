@@ -27,6 +27,10 @@
     <label><input type="checkbox" name="tiers_temps" value="1"> J'ai droit au tiers-temps (+{{ e.duree_tt // 60 }} min)</label>
   </div>
   {% endif %}
+  {% if e.penalite %}
+  <p class="message"><strong>Avant de commencer : mets ton appareil en « Ne pas déranger »</strong> et ferme les autres onglets.
+    Pendant l'épreuve, chaque seconde passée hors de la page (autre onglet, autre logiciel, notification) fait perdre des points.</p>
+  {% endif %}
   <button type="submit" class="principal">C'est moi, entrer</button>
 </form>
 {% endblock %}
