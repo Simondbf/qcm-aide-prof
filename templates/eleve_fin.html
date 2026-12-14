@@ -8,12 +8,7 @@
   <p class="note-finale">Ta note : <strong>{{ b.note|points(False) }} / {{ b.total|points(False) }}</strong>
     {% if b.total %}<span class="discret">(soit {{ ((b.note / b.total * 20)|round(1))|points(False) }} / 20)</span>{% endif %}</p>
   {% if b.penalise %}<p class="discret">Pénalité appliquée : {{ b.dehors }} s passées hors de la page.</p>{% endif %}
-  {% endif %}
-  {% if b %}
-  <form method="post" action="{{ url_for('epreuves.oublier', code=e.code) }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit">Un autre élève va utiliser cet appareil</button>
-  </form>
+  {% if b.retrait %}<p class="discret">{{ b.retrait|points(False) }} point(s) retiré(s) par le prof.</p>{% endif %}
   {% endif %}
 </div>
 {% endblock %}

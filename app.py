@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS epreuves (
   banque_id INTEGER REFERENCES banques ON DELETE SET NULL, titre TEXT NOT NULL,
   nb_questions INTEGER NOT NULL, duree INTEGER NOT NULL, tiers_temps INTEGER NOT NULL DEFAULT 0,
   duree_tt INTEGER NOT NULL DEFAULT 0, penalite INTEGER NOT NULL DEFAULT 1, code TEXT UNIQUE NOT NULL,
-  statut TEXT NOT NULL DEFAULT 'attente', debut REAL, fin REAL, cree REAL NOT NULL);
+  statut TEXT NOT NULL DEFAULT 'attente', debut REAL, fin REAL, cree REAL NOT NULL,
+  code_retour TEXT); -- code à 4 chiffres, le même pour tous les élèves autorisés à revenir
 CREATE TABLE IF NOT EXISTS epreuve_classes (
   epreuve_id INTEGER NOT NULL REFERENCES epreuves ON DELETE CASCADE,
   classe_id INTEGER NOT NULL REFERENCES classes ON DELETE CASCADE, PRIMARY KEY (epreuve_id, classe_id));
@@ -65,8 +66,9 @@ CREATE TABLE IF NOT EXISTS copies (
   tiers_temps INTEGER NOT NULL DEFAULT 0, contenu TEXT NOT NULL, reponses TEXT NOT NULL DEFAULT '{}',
   rendue REAL, reconnexion INTEGER NOT NULL DEFAULT 0,
   sortie REAL, temps_dehors REAL NOT NULL DEFAULT 0, nb_sorties INTEGER NOT NULL DEFAULT 0,
-  penalite_annulee INTEGER NOT NULL DEFAULT 0, sorties_courtes INTEGER NOT NULL DEFAULT 0,
-  code_reprise TEXT, -- code à 4 chiffres donné par le prof pour reprendre une copie depuis un autre appareil
+  penalite_annulee INTEGER NOT NULL DEFAULT 0,
+  retrait REAL NOT NULL DEFAULT 0, -- points retirés à la main par le prof (triche…)
+  revenu INTEGER NOT NULL DEFAULT 0, -- nombre de retours avec le code de retour
   fin_perso REAL, rattrapage INTEGER, -- reprise / rattrapage décidés par le prof
   UNIQUE (epreuve_id, eleve_id));
 """

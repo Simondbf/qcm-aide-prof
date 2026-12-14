@@ -1,4 +1,6 @@
 """Étape 2 : épreuves en ligne (code + QR, salle d'attente, timer, tiers-temps, pénalité de sortie, reprise, résultats)."""
+import csv
+import io
 import json
 import random
 import secrets
@@ -7,7 +9,7 @@ from itertools import groupby
 
 import qrcode
 import qrcode.image.svg
-from flask import (Blueprint, abort, flash, redirect, render_template, request,
+from flask import (Blueprint, Response, abort, flash, redirect, render_template, request,
                    session, url_for)
 from markupsafe import Markup
 
@@ -15,8 +17,8 @@ from commun import a_moi, cle_fr, connecte, db
 
 bp = Blueprint("epreuves", __name__)
 GRACE = 10  # secondes acceptées après la fin du temps (réseau lent, envoi automatique)
-SEUIL_SORTIE = 5  # une sortie plus courte (notification, clic hors fenêtre) ne compte pas
 MINUTES_MAX = 600
+RETOUR_VALABLE = 10 * 60  # « Autoriser à revenir » expire : le code commun finit par être connu de la classe
 ECHECS_IP_MAX, ECHECS_IP_DUREE = 60, 10 * 60  # large : toute une classe sort souvent par la même adresse IP
 # shortcut: compteur en mémoire, un seul processus ; à doubler par limit_req dans nginx à la mise en ligne.
 echecs_ip = {}
@@ -93,11 +95,14 @@ def bilan(e, c):
     brute = round(sum(d["obtenu"] for d in detail), 2)
     dehors = temps_dehors(e, c)
     duree = e["duree"] + (e["duree_tt"] if c["tiers_temps"] else 0)
-    penalise = bool(e["penalite"]) and not c["penalite_annulee"] and dehors >= SEUIL_SORTIE
+    # Toute sortie compte, même une notification : les élèves mettent l'appareil en « Ne pas déranger ».
+    penalise = bool(e["penalite"]) and not c["penalite_annulee"] and dehors > 0
     # Perte proportionnelle au temps passé hors de la page, rapporté à la durée de l'épreuve.
     note = round(brute * max(0.0, 1 - dehors / duree), 2) if penalise else brute
+    note = round(max(0.0, note - c["retrait"]), 2)
     return {"note": note, "brute": brute, "total": round(sum(d["points"] for d in detail), 2),
-            "detail": detail, "repondues": len(reponses), "dehors": round(dehors), "penalise": penalise}
+            "detail": detail, "repondues": len(reponses), "dehors": round(dehors), "penalise": penalise,
+            "retrait": c["retrait"]}
 
 
 def tirer(banque_id, nb):
@@ -210,7 +215,8 @@ def suivi_donnees(e):
         lignes.append({"r": r, "etat": etat_eleve(e, r, maintenant),
                        "repondues": len(json.loads(r["reponses"])) if r["id"] else 0,
                        "nb": len(json.loads(r["contenu"])) if r["id"] else 0,
-                       "dehors": round(temps_dehors(e, r, maintenant)) if r["id"] else 0})
+                       "dehors": round(temps_dehors(e, r, maintenant)) if r["id"] else 0,
+                       "b": bilan(e, r) if r["jeton"] and fermee(e, r, maintenant) else None})
     return {"lignes": lignes, "presents": sum(1 for l in lignes if l["r"]["jeton"])}
 
 
@@ -281,7 +287,7 @@ def ouvrir(eid):
         for r in choisis:
             if r["id"] and r["jeton"]:
                 # Le nom n'est PAS libéré (sinon un camarade pourrait prendre la copie) : l'élève revient avec sa session,
-                # ou avec un code de reprise donné par le prof (« Autoriser à se reconnecter »).
+                # ou avec le code de retour si le prof l'a autorisé (« Autoriser à revenir »).
                 # sortie = NULL : la panne ne compte pas comme temps passé hors de la page.
                 # Tiers-temps : même proportion de temps en plus ; jamais moins que le temps qui restait.
                 duree = minutes * 60 * ((e["duree"] + e["duree_tt"]) / e["duree"] if r["tiers_temps"] else 1)
@@ -337,13 +343,39 @@ def copie_du_prof(cid):
 @bp.post("/copies/<int:cid>/debloquer")
 @connecte
 def debloquer(cid):
+    """L'élève peut revenir (autre appareil, onglet fermé) avec le code de retour, le même pour toute l'épreuve.
+    Seuls les élèves autorisés peuvent s'en servir : un camarade qui le connaît ne peut pas prendre une autre copie."""
     c = copie_du_prof(cid)
     with db():
-        code = f"{secrets.randbelow(10**4):04d}"
-        db().execute("UPDATE copies SET reconnexion = 1, code_reprise = ? WHERE id = ?", (code, cid))
-    flash(f"Code de reprise à donner à l'élève (et à lui seul) : {code}. Il choisit son nom puis tape ce code ; "
-          "ses réponses sont gardées.")
+        db().execute("UPDATE epreuves SET code_retour = ? WHERE id = ? AND code_retour IS NULL",
+                     (f"{secrets.randbelow(10**4):04d}", c["epreuve_id"]))
+        db().execute("UPDATE copies SET reconnexion = ? WHERE id = ?", (time.time(), cid))
     return redirect(url_for("epreuves.epreuve", eid=c["epreuve_id"]))
+
+
+def lire_points(texte):
+    try:
+        v = float(texte.strip().replace(",", "."))
+    except ValueError:
+        return None
+    return v if 0 <= v <= 1000 else None
+
+
+@bp.post("/copies/<int:cid>/retrait")
+@connecte
+def retirer(cid):
+    """Points retirés à la main (triche…) ; « Mettre 0 » retire tout."""
+    c = copie_du_prof(cid)
+    if request.form.get("zero") == "1":
+        retrait = round(sum(q["points"] for q in json.loads(c["contenu"])), 2)
+    else:
+        retrait = lire_points(request.form.get("retrait", "").strip() or "0")
+    if retrait is None:
+        flash("Points à retirer : un nombre positif, par exemple 2 ou 1,5.")
+    else:
+        with db():
+            db().execute("UPDATE copies SET retrait = ? WHERE id = ?", (retrait, cid))
+    return redirect(url_for("epreuves.resultats", eid=c["epreuve_id"], _anchor=f"eleve-{c['eleve_id']}"))
 
 
 @bp.post("/copies/<int:cid>/penalite")
@@ -366,6 +398,33 @@ def resultats(eid):
               for r in eleves_epreuve(eid)]
     groupes = [(cl, list(g)) for cl, g in groupby(lignes, key=lambda l: l["r"]["classe"])]
     return render_template("resultats.html", e=e, groupes=groupes, terminee=terminee(e))
+
+
+@bp.get("/epreuves/<int:eid>/notes.csv")
+@connecte
+def exporter(eid):
+    """Notes pour le logiciel de l'école : CSV point-virgule + virgule décimale, ouvrable tel quel dans Excel."""
+    e = a_moi("epreuves", eid)
+    maintenant = time.time()
+    sortie = io.StringIO()
+    w = csv.writer(sortie, delimiter=";")
+    # Un nom commençant par = + - @ serait lu comme une formule par Excel.
+    sur = lambda t: "'" + t if t[:1] in ("=", "+", "-", "@", "\t", "\r") else t
+    w.writerow(["Classe", "Nom", "Prénom", "Numéro", "Note", "Total", "Sur 20", "Remarque"])
+    nombre = lambda x: f"{x:g}".replace(".", ",")
+    for r in eleves_epreuve(eid):
+        b = bilan(e, r) if r["jeton"] and fermee(e, r, maintenant) else None
+        if b:
+            sur20 = nombre(round(b["note"] / b["total"] * 20, 1)) if b["total"] else ""
+            w.writerow([sur(r["classe"]), sur(r["nom"]), sur(r["prenom"]), r["numero"], nombre(b["note"]),
+                        nombre(b["total"]), sur20, ""])
+        else:
+            w.writerow([sur(r["classe"]), sur(r["nom"]), sur(r["prenom"]), r["numero"], "", "", "",
+                        etat_eleve(e, r, maintenant)])
+    # En-têtes HTTP en latin-1 : nom de fichier en ASCII seulement.
+    nom = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in e["titre"])[:60] or "notes"
+    return Response("\ufeff" + sortie.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{nom}.csv"'})
 
 
 # ---------- Côté élève (sans compte) ----------
@@ -398,8 +457,11 @@ def eleve(code):
     e = epreuve_par_code(code)
     if not e:
         return redirect(url_for("epreuves.rejoindre"))
-    if ma_copie(e):
+    c = ma_copie(e)
+    if c and not fermee(e, c):
         return redirect(url_for("epreuves.copie", code=code))
+    if c:  # copie rendue : l'appareil peut servir à un autre élève (deux groupes qui se suivent)
+        session["copies"] = {k: v for k, v in session.get("copies", {}).items() if k != code}
     eleves = eleves_epreuve(e["id"])
     if terminee(e) and not any(r["reconnexion"] for r in eleves):
         return render_template("eleve_fin.html", eleve=True, e=e, message="Cette épreuve est terminée.")
@@ -407,11 +469,11 @@ def eleve(code):
         r = next((r for r in eleves if str(r["eleve_id"]) == request.form.get("eleve")), None)
         if not r:
             flash("Choisis ton nom dans la liste.")
-        elif r["id"] and not r["reconnexion"]:
-            flash("Ce nom est déjà pris. Si c'est bien toi, demande au prof un code de reprise.")
-        elif r["jeton"] and request.form.get("code_reprise", "").strip() != r["code_reprise"]:
+        elif r["id"] and not (r["reconnexion"] and (not r["jeton"] or time.time() - r["reconnexion"] < RETOUR_VALABLE)):
+            flash("Ce nom est déjà pris. Si c'est bien toi, demande au prof de t'autoriser à revenir.")
+        elif r["jeton"] and request.form.get("code_retour", "").strip() != e["code_retour"]:
             noter_echec()
-            flash("Pour reprendre ta copie, tape le code de reprise donné par le prof.")
+            flash("Pour revenir dans ta copie, tape le code de retour donné par le prof.")
         elif not r["id"] and terminee(e):
             flash("Cette épreuve est terminée. Demande au prof de t'ouvrir un rattrapage.")
         elif not r["id"] and questions_dispo(e) < e["nb_questions"]:
@@ -424,13 +486,14 @@ def eleve(code):
             demande_tt = int(bool(e["tiers_temps"]) and request.form.get("tiers_temps") == "1")
             with db():
                 if r["id"]:  # reconnexion autorisée ou rattrapage : on garde la copie et ses réponses
-                    tt = r["tiers_temps"] or demande_tt
+                    # Un élève qui revient garde son tiers-temps tel quel (il ne peut pas se l'ajouter).
+                    tt = r["tiers_temps"] if r["jeton"] else (r["tiers_temps"] or demande_tt)
                     fin_perso = r["fin_perso"]
                     if r["rattrapage"] and not r["jeton"]:  # rattrapage : le temps part maintenant
                         fin_perso = time.time() + r["rattrapage"] + (e["duree_tt"] if tt else 0)
-                    db().execute("UPDATE copies SET jeton = ?, reconnexion = 0, code_reprise = NULL, tiers_temps = ?, "
-                                 "fin_perso = ? "
-                                 "WHERE id = ?", (jeton, tt, fin_perso, r["id"]))
+                    # sortie = NULL : le temps passé à changer d'appareil n'est pas du temps hors de la page.
+                    db().execute("UPDATE copies SET jeton = ?, reconnexion = 0, tiers_temps = ?, fin_perso = ?, "
+                                 "revenu = revenu + ?, sortie = NULL WHERE id = ?", (jeton, tt, fin_perso, int(bool(r["jeton"])), r["id"]))
                 else:
                     db().execute("INSERT INTO copies (epreuve_id, eleve_id, jeton, tiers_temps, contenu) "
                                  "VALUES (?, ?, ?, ?, ?)", (e["id"], r["eleve_id"], jeton, demande_tt,
@@ -514,13 +577,6 @@ def etat(code):
     return {"commencee": limite(e, c) is not None}
 
 
-@bp.post("/e/<code>/oublier")
-def oublier(code):
-    """Appareil partagé : l'élève suivant repart de la liste des noms."""
-    session["copies"] = {k: v for k, v in session.get("copies", {}).items() if k != code}
-    return redirect(url_for("epreuves.eleve", code=code))
-
-
 @bp.post("/e/<code>/sortie")
 def sortie(code):
     """L'élève quitte la page (autre onglet, autre logiciel) : l'heure vient du serveur, pas du navigateur."""
@@ -537,10 +593,6 @@ def retour(code):
     if c["sortie"]:
         absence = min(x for x in (limite(e, c), c["rendue"], time.time()) if x) - c["sortie"]
         with db():
-            if absence >= SEUIL_SORTIE:
-                db().execute("UPDATE copies SET temps_dehors = temps_dehors + ?, nb_sorties = nb_sorties + 1 "
-                             "WHERE id = ?", (max(0, absence), c["id"]))
-            else:  # pas pénalisé, mais montré au prof (coups d'œil répétés à un autre onglet)
-                db().execute("UPDATE copies SET sorties_courtes = sorties_courtes + 1 WHERE id = ?", (c["id"],))
-            db().execute("UPDATE copies SET sortie = NULL WHERE id = ?", (c["id"],))
+            db().execute("UPDATE copies SET temps_dehors = temps_dehors + ?, nb_sorties = nb_sorties + 1, sortie = NULL "
+                         "WHERE id = ?", (max(0, absence), c["id"]))
     return "", 204

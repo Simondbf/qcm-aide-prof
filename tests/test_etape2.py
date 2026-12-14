@@ -64,7 +64,7 @@ def entrer(app, code, nom, tt=False, reprise=None):
     eid = re.search(rf'<option value="(\d+)" >{nom}', page).group(1)
     t = re.search(r'name="csrf" value="(\w+)"', page).group(1)
     r = el.post(f"/e/{code}", data={"csrf": t, "eleve": eid, **({"tiers_temps": "1"} if tt else {}),
-                                    **({"code_reprise": reprise} if reprise else {})})
+                                    **({"code_retour": reprise} if reprise else {})})
     return el, t, r
 
 
@@ -112,12 +112,24 @@ def test_reconnexion(prof):
         from commun import db
         cid = db().execute("SELECT id FROM copies").fetchone()[0]
     c.post(f"/copies/{cid}/debloquer", data={"csrf": t})
-    reprise = copie_db(app, "Adam")["code_reprise"]
+    reprise = code_retour(app)
     # Sans le code, un camarade ne peut pas prendre la copie.
     _, _, r = entrer(app, code, "Adam Léa", reprise="0000" if reprise != "0000" else "1111")
     assert r.status_code == 200
     nouveau, _, r = entrer(app, code, "Adam Léa", reprise=reprise)
     assert r.headers["Location"].endswith("/copie")
+    assert copie_db(app, "Adam")["revenu"] == 1
+    assert "revenu" in c.get(f"/epreuves/{eid}/suivi").get_data(as_text=True)
+    # Le code est le même pour tous, mais ne sert qu'aux élèves autorisés.
+    entrer(app, code, "Zola Émile")
+    c.post(f"/copies/{copie_db(app, 'Zola')['id']}/debloquer", data={"csrf": t})
+    assert code_retour(app) == reprise
+
+
+def code_retour(app):
+    from commun import db
+    with app.app_context():
+        return db().execute("SELECT code_retour FROM epreuves").fetchone()[0]
 
 
 def test_epreuve_d_un_autre_prof(prof):
@@ -174,12 +186,12 @@ def test_penalite_sortie(prof, monkeypatch):
     cid = copie_db(app, "Adam")["id"]
     c.post(f"/copies/{cid}/penalite", data={"csrf": t})
     assert "6 / 6" in c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
-    # Une sortie de moins de 5 s ne compte pas.
+    # Même une sortie courte (notification) compte.
     zola, tz, _ = entrer(app, code, "Zola Émile")
     zola.post(f"/e/{code}/sortie", data={"csrf": tz})
     monkeypatch.setattr(epreuves.time, "time", lambda: maintenant + 153)
     zola.post(f"/e/{code}/retour", data={"csrf": tz})
-    assert copie_db(app, "Zola")["temps_dehors"] == 0
+    assert copie_db(app, "Zola")["temps_dehors"] == 3
 
 
 def test_reprise_apres_incident(prof):
@@ -196,7 +208,7 @@ def test_reprise_apres_incident(prof):
     assert not re.search(r'<option value="\d+" >Adam Léa', app.test_client().get(f"/e/{code}").get_data(as_text=True))
     # Depuis un autre appareil (session perdue) : code de reprise donné par le prof.
     c.post(f"/copies/{copie_db(app, 'Adam')['id']}/debloquer", data={"csrf": t})
-    autre, _, r = entrer(app, code, "Adam Léa", reprise=copie_db(app, "Adam")["code_reprise"])
+    autre, _, r = entrer(app, code, "Adam Léa", reprise=code_retour(app))
     assert r.headers["Location"].endswith("/copie")
     assert json.loads(copie_db(app, "Adam")["reponses"]) == {"0": [1]}  # réponses gardées
 
@@ -254,3 +266,79 @@ def test_nouveau_code_avant_lancement(prof):
     c.post(f"/epreuves/{eid}/nouveau-code", data={"csrf": t})
     assert copie_db(app, "Adam") is None
     assert "aucune épreuve" in app.test_client().get(f"/e/{code}", follow_redirects=True).get_data(as_text=True)
+
+
+def test_retrait_export_et_note_en_direct(prof):
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    contenu = json.loads(copie_db(app, "Adam")["contenu"])
+    justes = {f"q{i}": str([ch["correct"] for ch in q["choix"]].index(1)) for i, q in enumerate(contenu)}
+    adam.post(f"/e/{code}/rendre", data={"csrf": ta, **justes})
+    assert "6 / 6" in c.get(f"/epreuves/{eid}/suivi").get_data(as_text=True)  # note visible en direct
+    cid = copie_db(app, "Adam")["id"]
+    c.post(f"/copies/{cid}/retrait", data={"csrf": t, "retrait": "1,5"})
+    assert "4,5 / 6" in c.get(f"/epreuves/{eid}/resultats").get_data(as_text=True)
+    c.post(f"/copies/{cid}/retrait", data={"csrf": t, "zero": "1"})
+    assert "Ta note : <strong>0 / 6" in adam.get(f"/e/{code}/copie").get_data(as_text=True)
+    c.post(f"/copies/{cid}/retrait", data={"csrf": t, "retrait": "abc"})
+    assert copie_db(app, "Adam")["retrait"] == 6
+    c.post(f"/copies/{cid}/retrait", data={"csrf": t, "retrait": ""})
+    r = c.get(f"/epreuves/{eid}/notes.csv")
+    texte = r.data.decode("utf-8-sig")
+    assert r.mimetype == "text/csv" and texte.splitlines()[0].startswith("Classe;Nom")
+    assert ";Adam;Léa;" in texte and ";6;6;20;" in texte
+    assert "Zola" in texte and "absent" in texte
+    assert app.test_client().get(f"/epreuves/{eid}/notes.csv").status_code == 302
+
+
+def test_correctifs_retour_et_export(prof, monkeypatch):
+    import epreuves
+    app, c, t, eid, code = prof
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    zola, tz, _ = entrer(app, code, "Zola Émile")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    c.post(f"/copies/{copie_db(app, 'Adam')['id']}/debloquer", data={"csrf": t})
+    retour = code_retour(app)
+    # Zola n'est pas autorisé : le bon code ne lui sert à rien.
+    el = app.test_client()
+    tok = re.search(r'name="csrf" value="(\w+)"', el.get(f"/e/{code}").get_data(as_text=True)).group(1)
+    el.post(f"/e/{code}", data={"csrf": tok, "eleve": str(copie_db(app, "Zola")["eleve_id"]), "code_retour": retour})
+    assert copie_db(app, "Zola")["revenu"] == 0
+    # Adam sort (tablette plantée), revient sur un autre appareil en cochant le tiers-temps : ni pénalité ni tiers-temps gagné.
+    adam.post(f"/e/{code}/sortie", data={"csrf": ta})
+    autre, to, r = entrer(app, code, "Adam Léa", tt=True, reprise=retour)
+    assert r.headers["Location"].endswith("/copie")
+    autre.post(f"/e/{code}/retour", data={"csrf": to})
+    cop = copie_db(app, "Adam")
+    assert cop["temps_dehors"] == 0 and cop["tiers_temps"] == 0
+    # L'autorisation expire au bout de 10 minutes.
+    c.post(f"/copies/{copie_db(app, 'Zola')['id']}/debloquer", data={"csrf": t})
+    plus_tard = time.time() + epreuves.RETOUR_VALABLE + 1
+    monkeypatch.setattr(epreuves.time, "time", lambda: plus_tard)
+    el = app.test_client()
+    page = el.get(f"/e/{code}").get_data(as_text=True)
+    tok = re.search(r'name="csrf" value="(\w+)"', page).group(1)
+    zid = str(copie_db(app, "Zola")["eleve_id"])
+    r = el.post(f"/e/{code}", data={"csrf": tok, "eleve": zid, "code_retour": retour})
+    assert r.status_code == 200 and copie_db(app, "Zola")["revenu"] == 0
+
+
+def test_export_securise(prof):
+    app, c, t, eid, code = prof
+    from commun import db
+    with app.app_context():
+        db().execute("UPDATE eleves SET nom = '=HYPERLINK(\"x\")' WHERE nom = 'Zola'")
+        db().execute("UPDATE epreuves SET titre = 'Contrôle sur l''œuvre'")
+        db().commit()
+    r = c.get(f"/epreuves/{eid}/notes.csv")
+    r.headers["Content-Disposition"].encode("latin-1")  # sinon gunicorn plante
+    assert "'=HYPERLINK" in r.data.decode("utf-8-sig")
+    autre = app.test_client()
+    inscrire(autre, "y@ecole.be")
+    tok = csrf(autre, "/banques")
+    assert autre.get(f"/epreuves/{eid}/notes.csv").status_code == 404
+    entrer(app, code, "Adam Léa")
+    cid = copie_db(app, "Adam")["id"]
+    assert autre.post(f"/copies/{cid}/retrait", data={"csrf": tok, "retrait": "1"}).status_code == 404
+    assert autre.post(f"/copies/{cid}/debloquer", data={"csrf": tok}).status_code == 404

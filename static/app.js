@@ -98,6 +98,36 @@ if (copie) {
   };
   copie.addEventListener('change', sauver);
 
+  // Roue (questions répondues / total) et pastilles : répondue = pleine, question à l'écran = entourée.
+  const avancement = document.getElementById('avancement');
+  const pastilles = [...document.querySelectorAll('.pastilles a')];
+  const majAvancement = () => {
+    let n = 0;
+    pastilles.forEach((p, i) => {
+      const faite = !!copie.querySelector(`[name="q${i}"]:checked`);
+      n += faite;
+      p.classList.toggle('repondue', faite);
+      p.setAttribute('aria-label', `Question ${i + 1}${faite ? ', répondue' : ''}`);
+    });
+    avancement.value = n;
+    avancement.setAttribute('aria-valuetext', `${n} sur ${pastilles.length} répondues`);
+    avancement.style.setProperty('--valeur', (n / pastilles.length) * 100);
+    document.getElementById('avancement-texte').textContent = `${n}/${pastilles.length}`;
+  };
+  copie.addEventListener('change', majAvancement);
+  majAvancement();
+  const surQuestion = new IntersectionObserver((entrees) => {
+    for (const e of entrees) {
+      if (!e.isIntersecting) continue;
+      for (const p of pastilles) {
+        const active = p.hash === `#${e.target.id}`;
+        p.setAttribute('aria-current', active);
+        if (active) p.parentElement.scrollTo({ left: p.offsetLeft - p.parentElement.offsetLeft - p.parentElement.clientWidth / 2 });
+      }
+    }
+  }, { rootMargin: '-20% 0px -75% 0px' });
+  copie.querySelectorAll('.question').forEach((q) => surQuestion.observe(q));
+
   // Sortie de la page : le serveur note l'heure de départ et de retour (sendBeacon part même si l'onglet se ferme).
   const envoyerEtat = (url) => {
     const f = new FormData();

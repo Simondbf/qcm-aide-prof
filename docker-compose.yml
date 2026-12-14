@@ -1,0 +1,10 @@
+services:
+  qcm:
+    build: .
+    container_name: qcm
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3032:8000"
+    env_file: .env
+    volumes:
+      - ./data:/data
