@@ -17,19 +17,32 @@
 </ul>
 <h2>Épreuves</h2>
 {% endif %}
-{% if epreuves %}
-<ul class="liste">
-  {% for e in epreuves %}
+{% macro ligne(e) %}
   <li>
     <a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">{{ e|intitule }}</a>
     <span class="discret">{{ e.cree|date }} ·
-      {% if terminee(e) %}terminée{% elif e.debut %}en cours{% else %}en attente · code {{ e.code[:3] }} {{ e.code[3:] }}{% endif %}
-      · {{ e.n }} copie{{ 's' if e.n > 1 }}
+      {% if terminee(e) %}terminée{% elif e.debut %}<strong>en cours</strong>{% elif e.ouverte %}ouverte aux élèves · code {{ e.code[:3] }} {{ e.code[3:] }}{% elif e.archivee %}jamais lancée{% else %}prête{% endif %}
+      · {{ e.n }} copie{{ 's' if e.n > 1 }} ·
+      <a href="{{ url_for('epreuves.nouvelle', depuis=e.id) }}" aria-label="Dupliquer {{ e|intitule }}">Dupliquer</a>
     </span>
   </li>
-  {% endfor %}
+{% endmacro %}
+{% if epreuves %}
+<ul class="liste">
+  {% for e in epreuves %}{{ ligne(e) }}{% endfor %}
 </ul>
+<p class="aide">« Dupliquer » prépare une nouvelle épreuve avec les mêmes réglages (autre classe, autre année) ; les questions sont tirées à nouveau.</p>
+{% elif archives %}
+<p>Aucune épreuve en dehors des archives.</p>
 {% else %}
 <p>Aucune épreuve créée pour l'instant. Il te faut une classe avec ses élèves et une banque de questions, puis « Nouvelle épreuve ».</p>
+{% endif %}
+{% if archives %}
+<details class="archives">
+  <summary>Archives ({{ archives|length }})</summary>
+  <ul class="liste">
+    {% for e in archives %}{{ ligne(e) }}{% endfor %}
+  </ul>
+</details>
 {% endif %}
 {% endblock %}

@@ -138,6 +138,10 @@ dialog { border: 1px solid var(--trait); border-radius: 1.25rem; padding: 1.25re
   background: var(--carte); color: var(--encre); box-shadow: 0 12px 40px -12px rgb(0 0 0 / 0.35); }
 dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 .zone-danger { margin-block-start: 3rem; }
+.carte.zone-danger { border-color: var(--danger); }
+.archives { margin-block-start: 2rem; }
+.archives > summary { min-height: 44px; padding-block: 0.6rem; font-weight: 600; cursor: pointer; }
+.liste .discret a { display: inline-block; padding-block: 0.6rem; } /* « Dupliquer » : cible au doigt */
 
 .visuellement-cache {
   position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; margin: -1px; white-space: nowrap;
@@ -171,7 +175,9 @@ input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; verti
 .etat-absent td { color: var(--doux); }
 .minuteur {
   position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.25rem 0.75rem;
-  background: var(--carte); border: 1px solid var(--trait); border-block-start: 0; border-radius: 0 0 1rem 1rem; padding: 0.5rem 1rem;
+  /* Pleine largeur, sans coins arrondis : les cartes qui défilent dessous ne dépassent plus sur les côtés. */
+  background: var(--carte); border-block-end: 1px solid var(--trait); margin-inline: -1rem; padding: 0.5rem 1rem;
+  box-shadow: 0 8px 16px -12px rgb(0 0 0 / 0.35);
 }
 .minuteur.bientot { border-color: var(--danger); color: var(--danger); }
 .minuteur-infos { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; }
@@ -179,8 +185,10 @@ input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; verti
 @property --valeur { syntax: '<number>'; inherits: true; initial-value: 0; }
 .anneau { position: relative; display: grid; place-items: center; }
 .anneau progress {
-  --valeur: 0; width: 3.25rem; height: 3.25rem; border: 0; border-radius: 50%; appearance: none;
+  --valeur: 0; width: 3.25rem; height: 3.25rem; border: 0; border-radius: 50%; -webkit-appearance: none; appearance: none;
   background: conic-gradient(var(--accent) calc(var(--valeur) * 1%), var(--trait) 0);
+  /* Préfixe : Safari des vieux iPad (avant iPadOS 15.4). */
+  -webkit-mask-image: radial-gradient(closest-side, transparent calc(100% - 0.4rem), black calc(100% - 0.4rem + 0.5px));
   mask-image: radial-gradient(closest-side, transparent calc(100% - 0.4rem), black calc(100% - 0.4rem + 0.5px));
   transition: --valeur 0s;
 }
@@ -191,7 +199,9 @@ input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; verti
 .anneau span { position: absolute; font-size: 0.8rem; font-weight: 600; }
 /* Pastilles : une par question, sur une ligne qui défile si l'épreuve est longue. */
 .pastilles { grid-column: 1 / -1; display: flex; gap: 0.35rem; overflow-x: auto; padding: 0.5rem; margin-inline: -0.5rem;
+  -webkit-mask-image: linear-gradient(to right, #000 92%, transparent);
   mask-image: linear-gradient(to right, #000 92%, transparent); } /* le fondu montre qu'il reste des questions à droite */
+.pastilles::after { content: ""; flex: none; width: 1.5rem; } /* place pour le fondu : la dernière pastille reste nette */
 .pastilles a {
   flex: none; min-width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--bord); color: var(--encre); text-decoration: none; font-size: 0.9rem;

@@ -5,7 +5,7 @@
 {% if classes %}
 <ul class="liste">
   {% for c in classes %}
-  <li><a href="{{ url_for('classe', cid=c.id) }}">{{ c.nom }}</a> <span class="discret">{{ c.n }} élève(s)</span></li>
+  <li><a href="{{ url_for('classe', cid=c.id) }}">{{ c.nom }}</a> <span class="discret">{{ c.n|nb("élève") }}</span></li>
   {% endfor %}
 </ul>
 {% else %}

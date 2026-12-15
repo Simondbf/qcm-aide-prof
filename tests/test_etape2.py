@@ -54,6 +54,8 @@ def prof(tmp_path):
                "duree": "10", "classes": [cid], "tiers_temps": "1", "duree_tt": "5", "tt_retenir": "1",
                "penalite": "1"})
     eid = r.headers["Location"].rsplit("/", 1)[1]
+    assert 'class="code"' not in c.get(f"/epreuves/{eid}").get_data(as_text=True)  # préparée : pas encore de code
+    c.post(f"/epreuves/{eid}/ouvrir-aux-eleves", data={"csrf": t})
     code = re.search(r'class="code">(\d{3}) (\d{3})', c.get(f"/epreuves/{eid}").get_data(as_text=True))
     return app, c, t, eid, code.group(1) + code.group(2)
 
@@ -544,3 +546,153 @@ def test_connexion_nom_accentue(tmp_path):
     c.post("/inscription", data={"csrf": t, "email": "e@x.be", "nom": "Élodie  Dupont", "matieres": "Maths", "mdp": "motdepasse1"})
     c.post("/deconnexion", data={"csrf": csrf(c, "/profil")})
     assert c.post("/connexion", data={"csrf": csrf(c), "email": "élodie dupont", "mdp": "motdepasse1"}).status_code == 302
+
+
+def test_preparee_ouverte_lancee_archivee(tmp_path):
+    app = creer_app(tmp_path)
+    c = app.test_client()
+    inscrire(c, "p@ecole.be")
+    t = csrf(c, "/classes")
+    cid = c.post("/classes", data={"csrf": t, "nom": "3e B"}).headers["Location"].rsplit("/", 1)[1]
+    c.post(f"/classes/{cid}", data={"csrf": t, "liste": "Zola ; Émile"})
+    bid = c.post("/banques", data={"csrf": t, "nom": "Maths"}).headers["Location"].rsplit("/", 1)[1]
+    c.post(f"/banques/{bid}/questions/nouvelle", data={"csrf": t, "enonce": "Q", "points": "1", "multiple": "0",
+           "choix": ["a", "b"], "correct": ["0"]})
+    eid = c.post("/epreuves/nouvelle", data={"csrf": t, "matiere": "Maths", "banque": bid, "nb_questions": "1",
+                 "duree": "10", "classes": [cid]}).headers["Location"].rsplit("/", 1)[1]
+    from commun import db
+    with app.app_context():
+        code = db().execute("SELECT code FROM epreuves").fetchone()[0]
+    # Préparée : code inactif, lancement refusé tant qu'elle n'est pas ouverte, pas de « Dupliquer » sur sa page.
+    el = app.test_client()
+    assert el.get(f"/e/{code}").status_code == 302
+    page = c.get(f"/epreuves/{eid}").get_data(as_text=True)
+    assert "Ouvrir aux élèves" in page and "Dupliquer" not in page
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    with app.app_context():
+        assert db().execute("SELECT debut FROM epreuves").fetchone()[0] is None
+    c.post(f"/epreuves/{eid}/ouvrir-aux-eleves", data={"csrf": t})
+    assert "Zola" in el.get(f"/e/{code}").get_data(as_text=True)
+    assert "Dupliquer" in c.get("/epreuves").get_data(as_text=True)
+    # Archivée : rien n'est effacé, l'épreuve passe dans les archives et se referme ; on peut la ressortir.
+    c.post(f"/epreuves/{eid}/archiver", data={"csrf": t})
+    liste = c.get("/epreuves").get_data(as_text=True)
+    assert "Archives (1)" in liste
+    assert "Cette épreuve est terminée" in el.get(f"/e/{code}").get_data(as_text=True)
+    c.post(f"/epreuves/{eid}/archiver", data={"csrf": t})
+    assert "Archives" not in c.get("/epreuves").get_data(as_text=True)
+    assert c.post(f"/epreuves/{eid}/supprimer", data={"csrf": t}).status_code in (404, 405)
+
+
+def test_numeros_alphabetiques_et_ordre_prenom(prof):
+    app, c, t, eid, code = prof
+    from commun import db
+    cid = 1
+    c.post(f"/classes/{cid}", data={"csrf": t, "liste": "Martin ; Chloé\nBernard ; Hugo"})
+    with app.app_context():
+        assert [r[0] for r in db().execute("SELECT nom FROM eleves WHERE classe_id = 1 ORDER BY numero")] == \
+            ["Adam", "Bernard", "Martin", "Zola"]
+    # Prénom puis nom, retenu pour la suite et pour l'affichage.
+    c.post(f"/classes/{cid}", data={"csrf": t, "ordre": "prenom", "liste": "Lucas Dubois\nAnne DE SMET"})
+    with app.app_context():
+        noms = {(r[0], r[1]) for r in db().execute("SELECT nom, prenom FROM eleves")}
+        assert ("Dubois", "Lucas") in noms and ("DE SMET", "Anne") in noms
+    page = c.get(f"/classes/{cid}").get_data(as_text=True)
+    assert 'value="prenom" checked' in page and page.index("<th scope=\"col\">Prénom") < page.index("<th scope=\"col\">Nom")
+
+
+def test_migration_numeros_par_classe(tmp_path):
+    import sqlite3
+    creer_app(tmp_path)
+    with sqlite3.connect(tmp_path / "qcm.db") as d:  # ancienne table : numéros uniques pour tout le prof
+        d.executescript("""DROP TABLE eleves;
+            CREATE TABLE eleves (id INTEGER PRIMARY KEY, prof_id INTEGER NOT NULL REFERENCES profs ON DELETE CASCADE,
+              classe_id INTEGER NOT NULL REFERENCES classes ON DELETE CASCADE, nom TEXT NOT NULL, prenom TEXT NOT NULL,
+              numero INTEGER NOT NULL, UNIQUE (prof_id, numero));
+            INSERT INTO profs (id, email, nom, mdp) VALUES (1, 'a@b.c', 'A', 'x');
+            INSERT INTO classes VALUES (1, 1, '3A');
+            INSERT INTO classes VALUES (2, 1, '3B');
+            INSERT INTO eleves VALUES (1, 1, 1, 'Zola', 'É', 1), (2, 1, 1, 'Adam', 'L', 2), (3, 1, 2, 'Moi', 'M', 3);
+            INSERT INTO epreuves (id, prof_id, titre, nb_questions, duree, code, cree) VALUES (1, 1, '', 1, 60, '123456', 0);
+            INSERT INTO copies (epreuve_id, eleve_id, jeton, contenu) VALUES (1, 1, 'j', '[]');""")
+    creer_app(tmp_path)
+    with sqlite3.connect(tmp_path / "qcm.db") as d:
+        assert d.execute("SELECT nom, numero FROM eleves ORDER BY classe_id, numero").fetchall() == \
+            [("Adam", 1), ("Zola", 2), ("Moi", 1)]
+        assert d.execute("SELECT COUNT(*) FROM copies").fetchone()[0] == 1  # les copies ont survécu
+
+
+def test_cloture_du_compte(prof, capsys):
+    app, c, t, eid, code = prof
+    r = c.post("/profil/cloturer", data={"csrf": t, "mdp": "motdepasse1"})
+    assert "Coche la case" in c.get("/profil").get_data(as_text=True)
+    c.post("/profil/cloturer", data={"csrf": t, "mdp": "faux", "compris": "1"})
+    assert "Mot de passe incorrect" in c.get("/profil").get_data(as_text=True)
+    capsys.readouterr()
+    c.post("/profil/cloturer", data={"csrf": t, "mdp": "motdepasse1", "compris": "1"})
+    lien = re.search(r"http://localhost(/cloturer/\S+)", capsys.readouterr().out).group(1)
+    page = c.get(lien).get_data(as_text=True)
+    assert "Supprimer définitivement mon compte" in page and "1 épreuve" in page
+    from commun import db
+    with app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM profs").fetchone()[0] == 1  # rien d'effacé avant le clic
+    c.post(lien, data={"csrf": csrf(c, lien)})
+    with app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM profs").fetchone()[0] == 0
+        assert db().execute("SELECT COUNT(*) FROM eleves").fetchone()[0] == 0
+    assert c.get("/classes").status_code == 302
+    assert "plus valable" in c.get(lien, follow_redirects=True).get_data(as_text=True)
+
+
+def test_reprise_protegee_et_sauvegarde(prof):
+    """Revue : pendant une reprise, ni archivage ni suppression ; rattrapage annulé à l'archivage ; rechargement ≠ sortie."""
+    app, c, t, eid, code = prof
+    from commun import db
+    adam, ta, _ = entrer(app, code, "Adam Léa")
+    c.post(f"/epreuves/{eid}/lancer", data={"csrf": t})
+    adam.post(f"/e/{code}/enregistrer", data={"csrf": ta, "questions": ["0"], "q0": "1"})
+    adam.post(f"/e/{code}/enregistrer", data={"csrf": ta, "questions": ["1"], "q1": "2"})
+    assert json.loads(copie_db(app, "Adam")["reponses"]) == {"0": [1], "1": [2]}
+    # Rechargement : sortie puis retour immédiat, pas compté.
+    adam.post(f"/e/{code}/sortie", data={"csrf": ta}); adam.post(f"/e/{code}/retour", data={"csrf": ta})
+    assert copie_db(app, "Adam")["nb_sorties"] == 0
+    c.post(f"/epreuves/{eid}/terminer", data={"csrf": t})
+    c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "tous": "1", "minutes": "5"})
+    c.post(f"/epreuves/{eid}/archiver", data={"csrf": t})
+    c.post("/classes/1/supprimer", data={"csrf": t})
+    with app.app_context():
+        assert db().execute("SELECT archivee FROM epreuves").fetchone()[0] == 0
+        assert db().execute("SELECT COUNT(*) FROM classes").fetchone()[0] == 1
+        db().execute("UPDATE copies SET fin_perso = 1")  # reprise finie
+        zola = db().execute("SELECT id FROM eleves WHERE nom = 'Zola'").fetchone()[0]
+        db().commit()
+    c.post(f"/epreuves/{eid}/ouvrir", data={"csrf": t, "eleves": str(zola), "minutes": "12"})
+    c.post(f"/epreuves/{eid}/archiver", data={"csrf": t})
+    with app.app_context():
+        assert db().execute("SELECT archivee FROM epreuves").fetchone()[0] == 1
+        assert db().execute("SELECT COUNT(*) FROM copies").fetchone()[0] == 1  # rattrapage pas commencé annulé
+    assert "Cette épreuve est terminée" in app.test_client().get(f"/e/{code}").get_data(as_text=True)
+
+
+def test_revue_import_ia_et_listes():
+    """Revue : bonnes réponses jamais faussées en silence, listes Excel dans l'ordre de leur en-tête."""
+    from app import lire_markdown, ecrire_markdown, lire_liste
+    # Question sans « ## » après la précédente : une question à part, pas fusionnée.
+    qs, err = lire_markdown("## A ?\n- [x] a\n- [ ] b\nQuestion 2 : B ?\n- [ ] c\n- [x] d")
+    assert not err and [q["enonce"] for q in qs] == ["A ?", "B ?"]
+    # « # commentaire » dans du code : pas un titre.
+    qs, err = lire_markdown("## Que affiche ce code ?\n```python\n# calcul\nprint(6)\n```\n- [x] 6\n- [ ] 23")
+    assert not err and qs[0]["enonce"].startswith("Que affiche ce code ?")
+    # Marques d'IA retirées, cases et puces variées, réponse sans case signalée.
+    qs, err = lire_markdown("## C ?\n- [x] Paris ✅\n• [ ] *Lyon* ❌\n- [ ] Lille (incorrect)")
+    assert not err and [c[0] for c in qs[0]["choix"]] == ["Paris", "Lyon", "Lille"]
+    assert lire_markdown("## C ?\n- [x] Paris\n- Lyon\n- [ ] Lille")[1]
+    qs, _ = lire_markdown("## V ? {2 pts} {plusieurs}\n- [x] a\n- [x] b\n- [ ] c\n\n## Corrigé\n1. a")
+    assert len(qs) == 1 and qs[0]["points"] == 2 and qs[0]["multiple"]
+    # Aller-retour : numéros en tête d'énoncé et lettres des réponses gardés, sans caractère invisible.
+    md = ecrire_markdown("B", [{"id": 1, "enonce": "1. Liste {2 pts}", "points": 1, "multiple": 0, "partiel": 0}],
+                         {1: [{"texte": "A) un", "correct": 1}, {"texte": "B) deux", "correct": 0}]})
+    qs, err = lire_markdown(md)
+    assert not err and qs[0]["enonce"] == "1. Liste {2 pts}" and [c[0] for c in qs[0]["choix"]] == ["A) un", "B) deux"]
+    assert lire_liste("Prénom\tNom\tClasse\nMarie\tDupont\t3A")[0] == [("Dupont", "Marie")]
+    assert lire_liste("Marie ; DUPONT")[0] == [("DUPONT", "Marie")]

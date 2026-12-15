@@ -1,5 +1,5 @@
-<h2>Élèves · {{ presents }} connecté(s) sur {{ lignes|length }}
-  {% if e.debut and not terminee %}<span class="discret">— épreuve en cours</span>{% elif not e.debut %}<span class="discret">— en attente du lancement</span>{% else %}<span class="discret">— épreuve terminée</span>{% endif %}</h2>
+<h2>Élèves · {{ presents }} connecté{{ 's' if presents > 1 }} sur {{ lignes|length }}
+  {% if e.debut and not terminee %}<span class="discret">— épreuve en cours</span>{% elif not e.debut and not e.ouverte %}<span class="discret">— pas encore ouverte aux élèves</span>{% elif not e.debut %}<span class="discret">— en attente du lancement</span>{% else %}<span class="discret">— épreuve terminée</span>{% endif %}</h2>
 <div class="defile">
 <table>
   <thead><tr><th scope="col">Classe</th><th scope="col">Élève</th><th scope="col">État</th><th scope="col"><span class="visuellement-cache">Actions</span></th></tr></thead>
@@ -10,7 +10,7 @@
       <td>{{ l.r.nom }} {{ l.r.prenom }}{% if l.r.tiers_temps %} <span class="badge" title="Tiers-temps">TT</span>{% endif %}</td>
       <td>{% if l.etat == "hors de la page" %}<strong class="alerte">⚠ hors de la page</strong>{% else %}{{ l.etat }}{% endif %}
         {% if l.etat in ("en cours", "hors de la page") %} · {{ l.repondues }}/{{ l.nb }} répondues{% endif %}
-        {% if l.dehors %}<span class="discret"> · {{ l.dehors }} s dehors ({{ l.r.nb_sorties + (1 if l.r.sortie else 0) }} sortie(s))</span>{% endif %}
+        {% if l.dehors %}<span class="discret"> · {{ l.dehors }} s dehors ({{ (l.r.nb_sorties + (1 if l.r.sortie else 0))|nb("sortie") }})</span>{% endif %}
         {% if l.r.revenu %} <span class="badge" title="Revenu avec le code de retour">revenu{{ " ×" ~ l.r.revenu if l.r.revenu > 1 }}</span>{% endif %}
         {% if l.b %} · <strong>{{ l.b.note|points(False) }} / {{ l.b.total|points(False) }}</strong>{% endif %}</td>
       <td>

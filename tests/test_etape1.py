@@ -58,7 +58,7 @@ def test_parcours_et_isolation(client, tmp_path):
     client.post(f"/classes/{cid}", data={"csrf": t, "liste": "Zola ; Émile\nAdam ; Léa"})
     page = client.get(f"/classes/{cid}").get_data(as_text=True)
     assert page.index("Adam") < page.index("Zola")  # ordre alphabétique
-    assert re.findall(r'class="numero">(\d+)', page) == ["2", "1"]  # numéros dans l'ordre de saisie
+    assert re.findall(r'class="numero">(\d+)', page) == ["1", "2"]  # numéros dans l'ordre alphabétique
 
     r = client.post("/banques", data={"csrf": t, "nom": "Maths"})
     bid = int(r.headers["Location"].rsplit("/", 1)[1])

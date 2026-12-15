@@ -51,4 +51,17 @@
   <label><input type="radio" name="theme" value="light"> Clair</label>
   <label><input type="radio" name="theme" value="dark"> Sombre</label>
 </fieldset>
+<form method="post" action="{{ url_for('demander_cloture') }}" class="carte zone-danger" id="cloture">
+  <h2>Clôturer mon compte</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p>Tes classes, tes questions, tes épreuves et toutes les notes seront <strong>supprimées définitivement</strong>.
+    Exporte d'abord les notes que tu veux garder.</p>
+  <p class="aide">Pour confirmer, tu recevras un lien par e-mail : rien n'est supprimé avant que tu cliques dessus.</p>
+  <div class="champ">
+    <label for="mdp-cloture">Mot de passe</label>
+    <input type="password" id="mdp-cloture" name="mdp" autocomplete="current-password" required>
+  </div>
+  <label><input type="checkbox" name="compris" value="1" required> J'ai compris que tout sera supprimé, sans retour possible.</label>
+  <p><button type="submit" class="danger">Recevoir le lien de clôture par e-mail</button></p>
+</form>
 {% endblock %}

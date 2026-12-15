@@ -6,7 +6,7 @@
 <ul class="liste">
   {% for b in banques %}
   <li><a href="{{ url_for('banque', bid=b.id) }}">{{ b.nom }}</a>
-    <span class="discret">{{ b.n }} question(s) · {{ b.total|points }}</span></li>
+    <span class="discret">{{ b.n|nb("question") }} · {{ b.total|points }}</span></li>
   {% endfor %}
 </ul>
 {% else %}

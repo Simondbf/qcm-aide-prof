@@ -2,19 +2,19 @@
 {% block titre %}Accueil{% endblock %}
 {% block contenu %}
 <h1>Bonjour {{ prof_nom }}</h1>
-<p class="discret">Nom, matières, mot de passe, mode clair ou sombre : dans <a href="{{ url_for('profil') }}">Mon profil</a>.</p>
+<p class="discret">Nom, matières, mot de passe, mode clair ou sombre, clôture du compte : dans <a href="{{ url_for('profil') }}">Mon profil</a>.</p>
 <ol class="etapes">
   <li class="carte {{ 'fait' if n.eleves }}"><span class="numero-etape" aria-hidden="true">1</span>
     <h2>Classes</h2>
-    <p class="discret">{{ n.classes }} classe(s), {{ n.eleves }} élève(s)</p>
+    <p class="discret">{{ n.classes|nb("classe") }}, {{ n.eleves|nb("élève") }}</p>
     <a class="bouton{{ ' principal' if not n.eleves }}" href="{{ url_for('classes') }}">{{ "Gérer mes classes" if n.eleves else "Ajouter une classe" }}</a></li>
   <li class="carte {{ 'fait' if n.questions }}"><span class="numero-etape" aria-hidden="true">2</span>
     <h2>Questions</h2>
-    <p class="discret">{{ n.banques }} banque(s), {{ n.questions }} question(s)</p>
+    <p class="discret">{{ n.banques|nb("banque") }}, {{ n.questions|nb("question") }}</p>
     <a class="bouton{{ ' principal' if n.eleves and not n.questions }}" href="{{ url_for('banques') }}">{{ "Gérer mes questions" if n.questions else "Créer une banque" }}</a></li>
   <li class="carte {{ 'fait' if n.epreuves }}"><span class="numero-etape" aria-hidden="true">3</span>
     <h2>Épreuves</h2>
-    <p class="discret">{{ n.epreuves }} épreuve(s)</p>
+    <p class="discret">{{ n.epreuves|nb("épreuve") }}</p>
     <a class="bouton{{ ' principal' if n.eleves and n.questions }}" href="{{ url_for('epreuves.nouvelle') }}">Nouvelle épreuve</a></li>
 </ol>
 
@@ -26,7 +26,7 @@
     <li>
       <a href="{{ url_for('epreuves.epreuve', eid=e.id) }}">{{ e|intitule }}</a>
       <span class="discret">{{ e.cree|date }} ·
-        {% if terminee(e) %}terminée{% elif e.debut %}<strong>en cours</strong>{% else %}en attente · code {{ e.code[:3] }} {{ e.code[3:] }}{% endif %}</span>
+        {% if terminee(e) %}terminée{% elif e.debut %}<strong>en cours</strong>{% elif e.ouverte %}ouverte aux élèves · code {{ e.code[:3] }} {{ e.code[3:] }}{% elif e.archivee %}archivée{% else %}prête{% endif %}</span>
     </li>
     {% endfor %}
   </ul>

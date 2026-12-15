@@ -33,6 +33,6 @@
 {% endfor %}
 
 <div class="zone-danger">
-  {{ supprimer("b" ~ banque.id, url_for('supprimer_banque', bid=banque.id), "Supprimer la banque « " ~ banque.nom ~ " » et ses " ~ questions|length ~ " question(s) ? Les épreuves déjà passées gardent leurs copies, mais tu ne pourras plus les dupliquer ni y ouvrir de rattrapage.", "Supprimer la banque") }}
+  {{ supprimer("b" ~ banque.id, url_for('supprimer_banque', bid=banque.id), "Supprimer la banque « " ~ banque.nom ~ " » et ses " ~ questions|length|nb("question") ~ " ? Les épreuves déjà passées gardent leurs copies, mais tu ne pourras plus les dupliquer ni y ouvrir de rattrapage.", "Supprimer la banque") }}
 </div>
 {% endblock %}

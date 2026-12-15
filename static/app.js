@@ -101,22 +101,32 @@ if (copie) {
   const etat = document.getElementById('sauvegarde');
   let envoyee = false;
   const enAttente = new Set(); // questions modifiées pas encore enregistrées (coupure réseau)
-  const sauver = async (e) => {
-    const nom = e?.target?.name;
-    if (nom?.startsWith('q')) enAttente.add(nom.slice(1));
+  const enVol = new Set(); // questions de l'envoi en cours
+  // Un envoi à la fois, dans l'ordre des clics : sinon un ancien choix pourrait arriver après le nouveau et l'écraser.
+  let file = Promise.resolve();
+  const envoyer = async () => {
+    if (envoyee || enAttente.size === 0) return;
+    for (const i of enAttente) enVol.add(i);
+    enAttente.clear();
     const corps = new FormData();
     corps.append('csrf', copie.querySelector('[name=csrf]').value);
-    for (const i of enAttente) {
+    for (const i of enVol) {
       corps.append('questions', i);
       for (const caseCochee of copie.querySelectorAll(`[name="q${i}"]:checked`)) corps.append(`q${i}`, caseCochee.value);
     }
     etat.textContent = 'Enregistrement…';
     const r = await fetch(copie.dataset.enregistrer, { method: 'POST', body: corps }).catch(() => null);
-    if (r?.ok) enAttente.clear();
-    if (r?.status === 409 || r?.status === 404) location.reload(); // copie fermée, ou épreuve supprimée / reprise ailleurs
-    etat.textContent = r?.ok ? 'Réponses enregistrées ✓' : 'Pas de connexion : tes réponses seront renvoyées à ton prochain clic. Ne ferme pas la page.';
+    if (!r?.ok) for (const i of enVol) enAttente.add(i); // renvoyées au prochain clic
+    enVol.clear();
+    // Copie fermée, épreuve supprimée, reprise ailleurs, ou session perdue : la page dira quoi faire.
+    if ([400, 404, 409].includes(r?.status)) location.reload();
+    etat.textContent = r?.ok ? 'Réponses enregistrées ✓' : 'Pas de connexion : tes réponses seront renvoyées dès que tu toucheras une case. Ne ferme pas la page.';
   };
-  copie.addEventListener('change', sauver);
+  copie.addEventListener('change', (e) => {
+    const nom = e.target.name;
+    if (nom?.startsWith('q')) enAttente.add(nom.slice(1));
+    file = file.then(envoyer);
+  });
 
   // Roue (questions répondues / total) et pastilles : répondue = pleine, question à l'écran = entourée.
   const avancement = document.getElementById('avancement');
@@ -136,17 +146,30 @@ if (copie) {
   };
   copie.addEventListener('change', majAvancement);
   majAvancement();
-  const surQuestion = new IntersectionObserver((entrees) => {
-    for (const e of entrees) {
-      if (!e.isIntersecting) continue;
-      for (const p of pastilles) {
-        const active = p.hash === `#${e.target.id}`;
-        p.setAttribute('aria-current', active);
-        if (active) p.parentElement.scrollTo({ left: p.offsetLeft - p.parentElement.offsetLeft - p.parentElement.clientWidth / 2 });
-      }
-    }
-  }, { rootMargin: '-20% 0px -75% 0px' });
-  copie.querySelectorAll('.question').forEach((q) => surQuestion.observe(q));
+  // Question à l'écran = la dernière dont le haut a passé les 40 % de l'écran visible ; tout en bas de la page, la dernière.
+  const questionsCopie = [...copie.querySelectorAll('.question')];
+  const barre = document.querySelector('.minuteur');
+  let courante = -1;
+  const majCourante = () => {
+    const haut = barre.getBoundingClientRect().bottom;
+    const limite = haut + (innerHeight - haut) * 0.4; // la question qui occupe le haut de l'écran visible
+    let i = 0;
+    questionsCopie.forEach((q, k) => { if (q.getBoundingClientRect().top <= limite) i = k; });
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) i = questionsCopie.length - 1;
+    if (i === courante) return;
+    courante = i;
+    pastilles.forEach((p, k) => p.setAttribute('aria-current', k === i));
+    const p = pastilles[i];
+    p.parentElement.scrollTo({ left: p.offsetLeft - p.parentElement.offsetLeft - p.parentElement.clientWidth / 2 });
+  };
+  let attenteImage = false;
+  addEventListener('scroll', () => {
+    if (attenteImage) return;
+    attenteImage = true;
+    requestAnimationFrame(() => { attenteImage = false; majCourante(); });
+  }, { passive: true });
+  addEventListener('resize', majCourante);
+  majCourante();
 
   // Sortie de la page : le serveur note l'heure de départ et de retour (sendBeacon part même si l'onglet se ferme).
   const envoyerEtat = (url) => {
@@ -155,7 +178,7 @@ if (copie) {
     navigator.sendBeacon(url, f);
   };
   let dehors = false;
-  let enConfirmation = false; // la boîte « Rendre quand même ? » prend le focus : ce n'est pas une sortie
+  let enConfirmation = false; // la boîte confirm() de secours prend le focus : ce n'est pas une sortie
   const partir = () => { if (!dehors && !envoyee && !enConfirmation) { dehors = true; envoyerEtat(copie.dataset.sortie); } };
   const revenir = () => { if (dehors) { dehors = false; envoyerEtat(copie.dataset.retour); } };
   window.addEventListener('blur', partir);
@@ -163,25 +186,43 @@ if (copie) {
   window.addEventListener('focus', revenir);
   envoyerEtat(copie.dataset.retour); // retour après fermeture de l'onglet ou panne
   let parMinuteur = false;
+  let confirmee = false;
+  // Confirmation dans la page (pas la boîte du navigateur, qui sort du style et ressemble à une alerte du système).
+  const boite = document.getElementById('confirmer-rendre');
+  // Cliquer le vrai bouton plutôt que requestSubmit() : absent de Safari avant la version 16 (vieux iPad).
+  const soumettre = () => copie.querySelector('button[type=submit]').click();
+  document.getElementById('confirmer-non').addEventListener('click', () => boite.close());
+  document.getElementById('confirmer-oui').addEventListener('click', () => {
+    confirmee = true;
+    boite.close();
+    soumettre();
+  });
   copie.addEventListener('submit', (ev) => {
-    if (!parMinuteur) {
+    if (!parMinuteur && !confirmee) {
+      ev.preventDefault();
       const questions = new Set([...copie.querySelectorAll('input[name^="q"]')].map((c) => c.name));
       const vides = [...questions].filter((n) => !copie.querySelector(`[name="${n}"]:checked`)).length;
+      document.getElementById('confirmer-texte').textContent = vides
+        ? `Il reste ${vides} question${vides > 1 ? 's' : ''} sans réponse. Tu ne pourras plus modifier ta copie.`
+        : 'Tu as répondu à tout. Tu ne pourras plus modifier ta copie.';
+      if (boite.showModal) { boite.showModal(); return; }
+      // iPad avant iPadOS 15.4 : pas de <dialog>, boîte du navigateur.
       enConfirmation = true;
-      const ok = confirm(vides
-        ? `Il reste ${vides} question(s) sans réponse. Rendre ta copie quand même ? Tu ne pourras plus la modifier.`
-        : 'Rendre ta copie ? Tu ne pourras plus la modifier.');
+      const ok = confirm(document.getElementById('confirmer-texte').textContent);
       enConfirmation = false;
-      if (!ok) { ev.preventDefault(); return; }
+      if (!ok) return;
+      confirmee = true;
     }
+    if (boite.open) boite.close();
     envoyee = true;
     // Les réponses sont déjà enregistrées à chaque clic : on n'écrase rien (un vieil onglet ne doit rien effacer),
-    // sauf s'il reste des modifications pas encore parties.
-    if (enAttente.size === 0) {
+    // sauf celles pas encore arrivées (en attente, ou en route : elles arriveraient après la copie rendue).
+    const restantes = new Set([...enAttente, ...enVol]);
+    if (restantes.size === 0) {
       const champ = Object.assign(document.createElement('input'), { type: 'hidden', name: 'sans_reponses', value: '1' });
       copie.append(champ);
     } else {
-      for (const i of enAttente) copie.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'questions', value: i }));
+      for (const i of restantes) copie.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'questions', value: i }));
     }
   });
 
@@ -196,7 +237,7 @@ if (copie) {
     }
     if (reste === 0 && !envoyee) {
       parMinuteur = true;
-      copie.requestSubmit();
+      soumettre();
     }
   };
   tic();
@@ -231,7 +272,7 @@ for (const bouton of document.querySelectorAll('.copier')) {
     const etat = document.getElementById('copie-etat');
     const sujet = document.getElementById('ia-sujet');
     if (sujet && !sujet.value.trim()) {
-      etat.textContent = 'Indique d’abord le sujet.';
+      etat.textContent = "Indique d'abord le sujet.";
       sujet.focus();
       return;
     }

@@ -76,3 +76,16 @@ def intitule(e):
 def empreinte_mdp(mdp_hash):
     """Petite empreinte du hash du mot de passe, gardée en session : changer le mot de passe invalide les autres sessions."""
     return hashlib.sha256(mdp_hash.encode()).hexdigest()[:16]
+
+
+# Épreuve où des élèves composent (horaire commun, ou reprise / rattrapage en cours) : rien ne doit effacer leurs copies.
+EN_COURS = ("((e.debut IS NOT NULL AND e.fin IS NULL AND :t < e.debut + e.duree + e.duree_tt + 60) "
+            "OR EXISTS (SELECT 1 FROM copies c WHERE c.epreuve_id = e.id AND c.fin_perso > :t))")
+
+
+def renumeroter(c, cid):
+    """Numéros 1, 2, 3… dans l'ordre alphabétique de la classe (nom puis prénom). À appeler dans une transaction."""
+    ids = [r[0] for r in c.execute("SELECT id FROM eleves WHERE classe_id = ? ORDER BY nom COLLATE FR, prenom COLLATE FR, id",
+                                   (cid,)).fetchall()]
+    c.execute("UPDATE eleves SET numero = -id WHERE classe_id = ?", (cid,))  # d'abord hors de 1..N : pas de doublon en route
+    c.executemany("UPDATE eleves SET numero = ? WHERE id = ?", [(n, i) for n, i in enumerate(ids, 1)])

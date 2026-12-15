@@ -27,7 +27,7 @@
           <button type="submit" class="lien" aria-label="{{ ('Annuler la pénalité de ' if l.b.penalise else 'Remettre la pénalité de ') ~ l.r.prenom ~ ' ' ~ l.r.nom }}">{{ "Annuler la pénalité" if l.b.penalise else "Remettre la pénalité" }}</button>
         </form>
         {% endif %}
-        {% if l.b.retrait %}<div class="alerte">{{ l.b.retrait|points(False) }} pt(s) retiré(s) par toi</div>{% endif %}
+        {% if l.b.retrait %}<div class="alerte">{{ l.b.retrait|points }} retiré{{ 's' if l.b.retrait >= 2 }} par toi</div>{% endif %}
         <details class="pas-imprime retrait">
           <summary>Retirer des points</summary>
           <form method="post" action="{{ url_for('epreuves.retirer', cid=l.r.id) }}">

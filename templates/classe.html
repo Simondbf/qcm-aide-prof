@@ -6,15 +6,15 @@
 <h1>Classe {{ classe.nom }}</h1>
 
 {% if eleves %}
-<p class="pas-imprime">Chaque élève garde ce numéro : il servira pour les épreuves sur papier (bientôt disponibles).
+<p class="pas-imprime">Les numéros suivent l'ordre alphabétique : ils changent si tu ajoutes ou retires un élève (réimprime alors la liste). Ils serviront pour les épreuves sur papier (bientôt disponibles).
   <button type="button" class="imprimer">Imprimer la liste des numéros</button></p>
 <div class="defile">
 <table>
-  <thead><tr><th scope="col">N°</th><th scope="col">Nom</th><th scope="col">Prénom</th><th scope="col" class="pas-imprime"><span class="visuellement-cache">Actions</span></th></tr></thead>
+  <thead><tr><th scope="col">N°</th>{% if prenom_dabord %}<th scope="col">Prénom</th><th scope="col">Nom</th>{% else %}<th scope="col">Nom</th><th scope="col">Prénom</th>{% endif %}<th scope="col" class="pas-imprime"><span class="visuellement-cache">Actions</span></th></tr></thead>
   <tbody>
   {% for e in eleves %}
     <tr>
-      <td class="numero">{{ e.numero }}</td><td>{{ e.nom }}</td><td>{{ e.prenom }}</td>
+      <td class="numero">{{ e.numero }}</td>{% if prenom_dabord %}<td>{{ e.prenom }}</td><td>{{ e.nom }}</td>{% else %}<td>{{ e.nom }}</td><td>{{ e.prenom }}</td>{% endif %}
       <td class="pas-imprime">{{ supprimer("e" ~ e.id, url_for('supprimer_eleve', eid=e.id), "Supprimer " ~ e.prenom ~ " " ~ e.nom ~ " (n° " ~ e.numero ~ ") ? Ses copies et ses notes seront aussi supprimées.", nom=e.prenom ~ " " ~ e.nom) }}</td>
     </tr>
   {% endfor %}
@@ -25,17 +25,23 @@
 <p>Aucun élève : colle la liste ci-dessous.</p>
 {% endif %}
 
-<form method="post" class="carte pas-imprime">
+<form method="post" class="carte pas-imprime" aria-labelledby="titre-ajouter">
+  <h2 id="titre-ajouter">Ajouter des élèves</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset>
+    <legend>Ordre dans ta liste</legend>
+    <label><input type="radio" name="ordre" value="nom" {{ 'checked' if not prenom_dabord }}> Nom puis prénom (DUPONT Marie)</label>
+    <label><input type="radio" name="ordre" value="prenom" {{ 'checked' if prenom_dabord }}> Prénom puis nom (Marie DUPONT)</label>
+  </fieldset>
   <div class="champ">
-    <label for="liste">Ajouter des élèves</label>
-    <span id="liste-aide" class="aide">Un élève par ligne, NOM puis prénom : « DUPONT Marie » ou « Dupont ; Marie ». Tu peux aussi coller deux colonnes (Nom, Prénom) copiées depuis Excel. Chaque élève reçoit un numéro.</span>
+    <label for="liste">Liste des élèves</label>
+    <span id="liste-aide" class="aide">Un élève par ligne, dans l'ordre choisi ci-dessus. Le NOM en capitales est toujours reconnu, et un point-virgule peut séparer nom et prénom. Tu peux aussi coller deux colonnes copiées depuis Excel. Les numéros suivent l'ordre alphabétique.</span>
     <textarea id="liste" name="liste" rows="8" required aria-describedby="liste-aide" placeholder="DUPONT Marie&#10;DE SMET Lucas">{{ liste }}</textarea>
   </div>
   <button type="submit" class="principal">Valider</button>
 </form>
 
 <div class="pas-imprime zone-danger">
-  {{ supprimer("c" ~ classe.id, url_for('supprimer_classe', cid=classe.id), "Supprimer la classe " ~ classe.nom ~ " et ses " ~ eleves|length ~ " élève(s) ? Leurs copies d'épreuves en ligne et leurs notes seront aussi supprimées.", "Supprimer la classe") }}
+  {{ supprimer("c" ~ classe.id, url_for('supprimer_classe', cid=classe.id), "Supprimer la classe " ~ classe.nom ~ " et ses " ~ eleves|length|nb("élève") ~ " ? Leurs copies d'épreuves en ligne et leurs notes seront aussi supprimées.", "Supprimer la classe") }}
 </div>
 {% endblock %}

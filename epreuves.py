@@ -21,7 +21,7 @@ bp = Blueprint("epreuves", __name__)
 GRACE = 10  # secondes acceptées après la fin du temps (réseau lent, envoi automatique)
 MINUTES_MAX = 600
 RETOUR_VALABLE = 10 * 60  # « Autoriser à revenir » expire : le code commun finit par être connu de la classe
-ECHECS_IP_MAX, ECHECS_IP_DUREE = 60, 10 * 60  # large : toute une classe sort souvent par la même adresse IP
+ECHECS_IP_MAX, ECHECS_IP_DUREE = 300, 10 * 60  # large : toute une école sort par la même adresse IP (300 essais sur 10⁶ codes)
 # shortcut: compteur en mémoire, un seul processus ; à doubler par limit_req dans nginx à la mise en ligne.
 echecs_ip = {}
 
@@ -34,6 +34,9 @@ def bloque():
 def noter_echec():
     n, depuis = echecs_ip.get(request.remote_addr, (0, 0))
     maintenant = time.time()
+    if len(echecs_ip) > 10_000:  # mémoire bornée : on oublie les compteurs expirés
+        for ip in [ip for ip, (_, d) in echecs_ip.items() if maintenant - d >= ECHECS_IP_DUREE]:
+            del echecs_ip[ip]
     echecs_ip[request.remote_addr] = (n + 1, depuis) if maintenant - depuis < ECHECS_IP_DUREE else (1, maintenant)
 
 
@@ -146,7 +149,8 @@ def liste():
         v = dict(json.loads(b["valeurs"]))
         brouillons.append({"id": b["id"], "maj": b["maj"],
                            "nom": " · ".join(x for x in (v.get("matiere"), v.get("titre")) if x) or "Épreuve sans titre"})
-    return render_template("epreuves.html", epreuves=lignes, terminee=terminee, brouillons=brouillons)
+    return render_template("epreuves.html", epreuves=[e for e in lignes if not e["archivee"]],
+                           archives=[e for e in lignes if e["archivee"]], terminee=terminee, brouillons=brouillons)
 
 
 @bp.route("/epreuves/nouvelle", methods=["GET", "POST"])
@@ -273,12 +277,12 @@ def epreuve(eid):
     e = a_moi("epreuves", eid)
     lien = url_for("epreuves.eleve", code=e["code"], _external=True)
     svg = qrcode.make(lien, image_factory=qrcode.image.svg.SvgPathImage, box_size=10).to_string(encoding="unicode")
-    ouvertes = db().execute("SELECT COUNT(*) FROM copies WHERE epreuve_id = ? AND fin_perso > ?",
-                            (eid, time.time())).fetchone()[0]
-    a_ouvrir = db().execute("SELECT COUNT(*) FROM copies WHERE epreuve_id = ? AND reconnexion > 0", (eid,)).fetchone()[0]
+    ouvertes = reprises_en_cours(eid)
+    a_ouvrir = db().execute("SELECT COUNT(*) FROM copies WHERE epreuve_id = ? AND (reconnexion > ? OR (jeton = '' AND reconnexion > 0))",
+                            (eid, time.time() - RETOUR_VALABLE)).fetchone()[0]
     fini = terminee(e)
     return render_template("epreuve.html", e=e, lien=lien, qr=Markup(svg), terminee=fini,
-                           reprises_ouvertes=ouvertes, montrer_code=not fini or a_ouvrir or ouvertes,
+                           reprises_ouvertes=ouvertes, montrer_code=(e["ouverte"] or e["debut"]) and (not fini or a_ouvrir or ouvertes),
                            manque=not fini and questions_dispo(e) < e["nb_questions"], **suivi_donnees(e))
 
 
@@ -292,10 +296,26 @@ def suivi(eid):
 @bp.post("/epreuves/<int:eid>/lancer")
 @connecte
 def lancer(eid):
-    a_moi("epreuves", eid)
+    e = a_moi("epreuves", eid)
+    if not e["ouverte"]:  # deux temps : d'abord la salle d'attente, puis le chrono
+        flash("Ouvre d'abord l'épreuve aux élèves, puis lance-la quand ils sont tous entrés.")
+        return redirect(url_for("epreuves.epreuve", eid=eid))
     with db():
         db().execute("UPDATE epreuves SET statut = 'en_cours', debut = ? WHERE id = ? AND debut IS NULL",
                      (time.time(), eid))
+    return redirect(url_for("epreuves.epreuve", eid=eid))
+
+
+@bp.post("/epreuves/<int:eid>/ouvrir-aux-eleves")
+@connecte
+def ouvrir_salle(eid):
+    """Jour J, 1er clic : le code et le QR deviennent valables, les élèves entrent en salle d'attente."""
+    e = a_moi("epreuves", eid)
+    if e["archivee"]:
+        flash("Cette épreuve est archivée : sors-la des archives d'abord.")
+    else:
+        with db():
+            db().execute("UPDATE epreuves SET ouverte = 1 WHERE id = ?", (eid,))
     return redirect(url_for("epreuves.epreuve", eid=eid))
 
 
@@ -342,9 +362,9 @@ def ouvrir(eid):
     if e["debut"] is None:
         flash("Lance d'abord l'épreuve.")
         return redirect(url_for("epreuves.epreuve", eid=eid))
-    if e["corrige"] and any(r["id"] and r["jeton"] for r in choisis):
-        # L'élève a peut-être lu le corrigé : il ne doit pas pouvoir changer ses réponses.
-        flash("Ferme d'abord le corrigé : un élève pourrait s'en servir pour changer ses réponses. Ne laisse pas reprendre ceux qui l'ont déjà vu.")
+    if e["corrige"]:
+        # Un élève a peut-être lu le corrigé : il pourrait changer ses réponses, ou le passer à un absent.
+        flash("Ferme d'abord le corrigé : un élève pourrait s'en servir. Ne laisse pas reprendre ceux qui l'ont déjà vu.")
         return redirect(url_for("epreuves.epreuve", eid=eid))
     if any(not r["id"] for r in choisis) and questions_dispo(e) < e["nb_questions"]:
         flash(f"La banque n'a plus assez de questions (il en faut {e['nb_questions']}) : ajoutes-en pour ouvrir un rattrapage.")
@@ -366,7 +386,7 @@ def ouvrir(eid):
                 db().execute("INSERT INTO copies (epreuve_id, eleve_id, jeton, contenu, reconnexion, rattrapage) "
                              "VALUES (?, ?, '', ?, 1, ?)",
                              (eid, r["eleve_id"], json.dumps(tirer(e["banque_id"], e["nb_questions"])), minutes * 60))
-    flash(f"Ouvert pour {len(choisis)} élève(s), {minutes} min. Les réponses déjà données sont gardées.")
+    flash(f"Rouvert pour {len(choisis)} élève{'s' if len(choisis) > 1 else ''}, {minutes} min. Les réponses déjà données sont gardées.")
     return redirect(url_for("epreuves.epreuve", eid=eid))
 
 
@@ -394,14 +414,30 @@ def nouveau_code(eid):
     return redirect(url_for("epreuves.epreuve", eid=eid))
 
 
-@bp.post("/epreuves/<int:eid>/supprimer")
+@bp.post("/epreuves/<int:eid>/archiver")
 @connecte
-def supprimer(eid):
-    a_moi("epreuves", eid)
+def archiver(eid):
+    """On n'efface pas une épreuve (notes, copies) : on la range dans les archives, d'où on peut la ressortir."""
+    e = a_moi("epreuves", eid)
+    if not e["archivee"] and ((e["debut"] and not terminee(e)) or reprises_en_cours(eid)):
+        flash("Des élèves composent encore : attends la fin avant d'archiver l'épreuve.")
+        return redirect(url_for("epreuves.epreuve", eid=eid))
     with db():
-        db().execute("DELETE FROM epreuves WHERE id = ?", (eid,))
-    flash("Épreuve supprimée.")
+        if not e["archivee"]:
+            # Plus personne n'entre : salle d'attente vidée (rien n'est encore répondu avant le lancement),
+            # rattrapages pas commencés et autorisations de retour annulés.
+            if not e["debut"]:
+                db().execute("DELETE FROM copies WHERE epreuve_id = ?", (eid,))
+            db().execute("DELETE FROM copies WHERE epreuve_id = ? AND jeton = ''", (eid,))
+            db().execute("UPDATE copies SET reconnexion = 0 WHERE epreuve_id = ?", (eid,))
+        db().execute("UPDATE epreuves SET archivee = 1 - archivee, ouverte = 0 WHERE id = ?", (eid,))
+    flash("Épreuve sortie des archives." if e["archivee"] else
+          "Épreuve archivée : tu la retrouves dans « Archives », en bas de la liste des épreuves.")
     return redirect(url_for("epreuves.liste"))
+
+
+def reprises_en_cours(eid):
+    return db().execute("SELECT COUNT(*) FROM copies WHERE epreuve_id = ? AND fin_perso > ?", (eid, time.time())).fetchone()[0]
 
 
 def copie_du_prof(cid):
@@ -540,6 +576,11 @@ def eleve(code):
     c = ma_copie(e)
     if c:  # un appareil par élève : il retrouve sa copie, ou sa page de fin (note, corrigé)
         return redirect(url_for("epreuves.copie", code=code))
+    if e["archivee"]:
+        return render_template("eleve_fin.html", eleve=True, e=e, message="Cette épreuve est terminée.")
+    if not (e["ouverte"] or e["debut"]):
+        flash("Le prof n'a pas encore ouvert cette épreuve. Attends son signal, puis réessaie.")
+        return redirect(url_for("epreuves.rejoindre"))
     eleves = eleves_epreuve(e["id"])
     if terminee(e) and not any(retour_valide(r) for r in eleves):
         return render_template("eleve_fin.html", eleve=True, e=e, message="Cette épreuve est terminée.")
@@ -580,7 +621,9 @@ def eleve(code):
             except sqlite3.IntegrityError:  # deux tablettes ont choisi ce nom au même instant
                 flash("Ce nom vient d'être pris. Si c'est bien toi, appelle le prof.")
                 return redirect(url_for("epreuves.eleve", code=code))
-            session["copies"] = {**session.get("copies", {}), code: jeton}
+            # 10 dernières épreuves seulement : le cookie déborderait (4 Ko) sur une tablette gardée toute l'année.
+            copies = {k: v for k, v in session.get("copies", {}).items() if k != code}
+            session["copies"] = dict(list(copies.items())[-9:]) | {code: jeton}
             return redirect(url_for("epreuves.copie", code=code))
     fini = terminee(e)
     classes = {}
@@ -624,23 +667,24 @@ def copie_ouverte_ou_404(code):
 
 def enregistrer(code, rendre):
     e, c, ouverte = copie_ouverte_ou_404(code)
-    if ouverte and request.form.get("sans_reponses") != "1":
-        contenu = json.loads(c["contenu"])
-        reponses = lire_reponses(request.form, contenu)
-        if "questions" in request.form:
-            # Seulement les questions modifiées : un vieil onglet ne peut pas effacer les autres réponses.
-            modifiees = {v for v in request.form.getlist("questions") if v.isascii() and v.isdigit()}
-            anciennes = json.loads(c["reponses"])
-            for i in modifiees:
-                anciennes.pop(i, None)
-            reponses = anciennes | {i: v for i, v in reponses.items() if i in modifiees}
-        with db():
+    if not ouverte:
+        return False
+    with db():
+        db().execute("BEGIN IMMEDIATE")  # relue sous verrou : deux clics rapprochés ne s'écrasent plus
+        c = db().execute("SELECT * FROM copies WHERE id = ?", (c["id"],)).fetchone()
+        if request.form.get("sans_reponses") != "1":
+            reponses = lire_reponses(request.form, json.loads(c["contenu"]))
+            if "questions" in request.form:
+                # Seulement les questions modifiées : un vieil onglet ne peut pas effacer les autres réponses.
+                modifiees = {v for v in request.form.getlist("questions") if v.isascii() and v.isdigit()}
+                anciennes = json.loads(c["reponses"])
+                for i in modifiees:
+                    anciennes.pop(i, None)
+                reponses = anciennes | {i: v for i, v in reponses.items() if i in modifiees}
             db().execute("UPDATE copies SET reponses = ? WHERE id = ?", (json.dumps(reponses), c["id"]))
-    if ouverte:
-        with db():
-            if rendre:
-                db().execute("UPDATE copies SET rendue = ? WHERE id = ?", (time.time(), c["id"]))
-    return ouverte
+        if rendre:
+            db().execute("UPDATE copies SET rendue = ? WHERE id = ?", (time.time(), c["id"]))
+    return True
 
 
 @bp.post("/e/<code>/enregistrer")
@@ -677,6 +721,9 @@ def retour(code):
     if c["sortie"]:
         absence = min(x for x in (limite(e, c), c["rendue"], time.time()) if x) - c["sortie"]
         with db():
-            db().execute("UPDATE copies SET temps_dehors = temps_dehors + ?, nb_sorties = nb_sorties + 1, sortie = NULL "
-                         "WHERE id = ?", (max(0, absence), c["id"]))
+            if absence < 1:  # page rechargée : la sortie et le retour se suivent, ce n'est pas une sortie
+                db().execute("UPDATE copies SET sortie = NULL WHERE id = ? AND sortie = ?", (c["id"], c["sortie"]))
+            else:  # « AND sortie = ? » : deux retours simultanés ne comptent l'absence qu'une fois
+                db().execute("UPDATE copies SET temps_dehors = temps_dehors + ?, nb_sorties = nb_sorties + 1, sortie = NULL "
+                             "WHERE id = ? AND sortie = ?", (absence, c["id"], c["sortie"]))
     return "", 204
