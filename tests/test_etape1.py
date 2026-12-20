@@ -140,3 +140,22 @@ def test_changer_mdp_deconnecte_les_autres_appareils(client):
     assert client.get("/banques").status_code == 200  # cet appareil reste connecté
     assert autre.get("/banques").status_code == 302   # l'autre est déconnecté
     assert "Créer mon compte prof" in autre.get("/").get_data(as_text=True)  # page publique
+
+
+def test_modele_de_question_2_ou_4_reponses(tmp_path):
+    from app import creer_app
+    from commun import db
+    app = creer_app(tmp_path)
+    c = app.test_client()
+    inscrire(c, "p@ecole.be")
+    t = csrf(c, "/banques")
+    bid = c.post("/banques", data={"csrf": t, "nom": "B"}).headers["Location"].rsplit("/", 1)[1]
+    page = c.get(f"/banques/{bid}/questions/nouvelle").get_data(as_text=True)
+    assert all(f"Réponse {l}</label>" in page for l in "ABCD") and 'value="4" checked' in page
+    # « 2 » choisi : ce qui reste dans les cases C et D masquées est ignoré
+    c.post(f"/banques/{bid}/questions/nouvelle", data={"csrf": t, "enonce": "Vrai ?", "points": "1", "multiple": "0",
+           "nb_reponses": "2", "choix": ["Oui", "Non", "oubli", "oubli2"], "correct": ["0"]})
+    with app.app_context():
+        qid, = db().execute("SELECT id FROM questions").fetchone()
+        assert [r[0] for r in db().execute("SELECT texte FROM choix ORDER BY ordre")] == ["Oui", "Non"]
+    assert 'id="nb-2" checked' in c.get(f"/questions/{qid}").get_data(as_text=True)

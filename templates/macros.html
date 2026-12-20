@@ -17,19 +17,17 @@
 <ol class="detail">
 {% for q in b.detail %}
   <li>
-    <p class="enonce">{{ q.enonce|maths(q.maths) }}{% if avec_points %} <strong>{{ q.obtenu|points(False) }} / {{ q.points|points }}</strong>{% endif %}</p>
+    <p class="enonce">{{ q.enonce }}{% if avec_points %} <strong>{{ q.obtenu|points(False) }} / {{ q.points|points }}</strong>{% endif %}</p>
     {% if q.image %}<img src="{{ url_for('image', nom=q.image) }}" alt="Image de la question {{ loop.index }}" class="illustration">{% endif %}
     <ul class="choix">
     {% for c in q.choix %}
       <li class="{{ 'juste' if c.correct }}{{ ' fausse' if loop.index0 in q.coches and not c.correct }}">
-        {{ "☒" if loop.index0 in q.coches else "☐" }} {{ c.texte|maths(q.maths) }}
+        {{ "☒" if loop.index0 in q.coches else "☐" }} {{ c.texte }}
         {% if c.correct %}<span class="visuellement-cache">(bonne réponse)</span> ✔{% endif %}
         {% if loop.index0 in q.coches %}<span class="visuellement-cache">({{ coche }})</span>{% endif %}
       </li>
     {% endfor %}
     </ul>
-    {% if q.etapes %}<div class="corrige-etapes"><p class="discret">Corrigé détaillé :</p>
-      {% for e in q.etapes %}{{ e|maths(bloc=True) }}{% endfor %}</div>{% endif %}
   </li>
 {% endfor %}
 </ol>

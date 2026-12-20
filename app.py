@@ -15,14 +15,12 @@ from urllib.parse import quote
 
 from flask import (Flask, Response, abort, flash, g, redirect, render_template, request,
                    send_from_directory, session, url_for)
-from latex2mathml.converter import convert as latex_vers_mathml
-from markupsafe import Markup, escape
+from markupsafe import Markup
 from werkzeug.datastructures import MultiDict
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import mail
-from generateurs import GENERATEURS, tirer as tirer_generee
 from commun import EN_COURS, a_moi, comparer_fr, connecte, db, effacer_images, empreinte_mdp, intitule, question_a_moi, renumeroter
 
 DATA = Path(os.environ.get("QCM_DATA", Path(__file__).parent / "data"))
@@ -42,8 +40,7 @@ AJOUTS = [("epreuves", "note_visible", "INTEGER NOT NULL DEFAULT 1"),
           ("profs", "nb_defaut", "INTEGER NOT NULL DEFAULT 20"),
           ("profs", "prenom_dabord", "INTEGER NOT NULL DEFAULT 0"),
           ("epreuves", "ouverte", "INTEGER NOT NULL DEFAULT 0"),
-          ("epreuves", "archivee", "INTEGER NOT NULL DEFAULT 0"),
-          ("questions", "generateur", "TEXT")]
+          ("epreuves", "archivee", "INTEGER NOT NULL DEFAULT 0")]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profs (
@@ -72,8 +69,7 @@ CREATE TABLE IF NOT EXISTS banques (
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY, banque_id INTEGER NOT NULL REFERENCES banques ON DELETE CASCADE,
   enonce TEXT NOT NULL, image TEXT, points REAL NOT NULL DEFAULT 1,
-  multiple INTEGER NOT NULL DEFAULT 0, partiel INTEGER NOT NULL DEFAULT 0,
-  generateur TEXT); -- question générée (generateurs.py) : nouveaux nombres pour chaque élève, pas de lignes dans choix
+  multiple INTEGER NOT NULL DEFAULT 0, partiel INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS choix (
   id INTEGER PRIMARY KEY, question_id INTEGER NOT NULL REFERENCES questions ON DELETE CASCADE,
   texte TEXT NOT NULL, correct INTEGER NOT NULL DEFAULT 0, ordre INTEGER NOT NULL);
@@ -252,16 +248,6 @@ def creer_app(data=DATA):
     def filtre_nb(n, mots):
         """{{ 3|nb("élève connecté") }} -> « 3 élèves connectés » ; 0 et 1 restent au singulier."""
         return f"{n} {' '.join(m + 's' for m in mots.split()) if n > 1 else mots}"
-
-    @app.template_filter("maths")
-    def filtre_maths(texte, actif=True, bloc=False):
-        """Formules \\( … \\) des questions générées en MathML (affiché par le navigateur, sans script)."""
-        if not actif:
-            return texte
-        if bloc:
-            return Markup(latex_vers_mathml(texte, display="block"))
-        morceaux = re.split(r"\\\((.+?)\\\)", texte)
-        return Markup("".join(latex_vers_mathml(m) if i % 2 else str(escape(m)) for i, m in enumerate(morceaux)))
 
     @app.template_filter("points")
     def filtre_points(n, unite=True):
@@ -618,40 +604,13 @@ def creer_app(data=DATA):
         qs = db().execute("SELECT * FROM questions WHERE banque_id = ? ORDER BY id", (bid,)).fetchall()
         choix = {q["id"]: db().execute("SELECT * FROM choix WHERE question_id = ? ORDER BY ordre",
                                        (q["id"],)).fetchall() for q in qs}
-        exemples = {q["id"]: tirer_generee(q["generateur"]) for q in qs if q["generateur"]}
-        return render_template("banque.html", banque=b, questions=qs, choix=choix, exemples=exemples)
-
-    @app.route("/banques/<int:bid>/generer", methods=["GET", "POST"])
-    @connecte
-    def generer(bid):
-        b = a_moi("banques", bid)
-        if request.method == "POST":
-            texte = request.form.get("points", "1").strip()
-            points = float(texte.replace(",", ".")) if re.fullmatch(r"[0-9]{1,3}([.,][0-9]{1,2})?", texte) else 0
-            demandes = {cle: int(n) if (n := request.form.get(f"n-{cle}", "")).isascii() and n.isdigit() else 0
-                        for cle in GENERATEURS}
-            if not 0 < points <= 100:
-                flash("Les points doivent être un nombre entre 0,01 et 100, 2 décimales au plus (ex. 1 ou 0,5).")
-            elif any(n > 50 for n in demandes.values()):
-                flash("50 questions au plus par type.")
-            elif not any(demandes.values()):
-                flash("Choisis combien de questions ajouter pour au moins un type.")
-            else:
-                with db():
-                    db().executemany("INSERT INTO questions (enonce, points, generateur, banque_id) VALUES (?, ?, ?, ?)",
-                                     [(GENERATEURS[cle][0], points, cle, bid)
-                                      for cle, n in demandes.items() for _ in range(n)])
-                total = sum(demandes.values())
-                flash(f"{total} question{'s générées ajoutées' if total > 1 else ' générée ajoutée'}.")
-                return redirect(url_for("banque", bid=bid))
-        exemples = [(cle, titre, tirer_generee(cle)) for cle, (titre, _) in GENERATEURS.items()]
-        return render_template("generer.html", banque=b, exemples=exemples)
+        return render_template("banque.html", banque=b, questions=qs, choix=choix)
 
     @app.get("/banques/<int:bid>/export.md")
     @connecte
     def exporter_banque(bid):
         b = a_moi("banques", bid)
-        qs = db().execute("SELECT * FROM questions WHERE banque_id = ? AND generateur IS NULL ORDER BY id", (bid,)).fetchall()
+        qs = db().execute("SELECT * FROM questions WHERE banque_id = ? ORDER BY id", (bid,)).fetchall()
         choix = {q["id"]: db().execute("SELECT texte, correct FROM choix WHERE question_id = ? ORDER BY ordre",
                                        (q["id"],)).fetchall() for q in qs}
         texte = ecrire_markdown(b["nom"], qs, choix)
@@ -676,8 +635,6 @@ def creer_app(data=DATA):
     @connecte
     def question(bid=None, qid=None):
         q = question_a_moi(qid) if qid else None
-        if q and q["generateur"]:
-            abort(404)  # rien à modifier à la main : on la supprime et on en ajoute une autre
         b = a_moi("banques", q["banque_id"] if q else bid)
         if request.method == "POST":
             erreur, donnees = lire_question(request.form)

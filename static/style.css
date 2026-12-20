@@ -293,7 +293,3 @@ p { max-width: 75ch; }
 .etapes :is(h2, h3) { font-size: 1.2rem; }
 .centre .champ { align-items: center; }
 .reglages-ia { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0 1rem; }
-/* Formules des questions générées (MathML, affiché par le navigateur) */
-math { font-size: 1.15em; }
-.corrige-etapes { margin-block-start: 0.5rem; overflow-x: auto; }
-.corrige-etapes math { margin-block: 0.3rem; }
