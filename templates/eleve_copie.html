@@ -40,7 +40,7 @@
       <h2>Question {{ loop.index }}</h2>
       <span class="bareme">{{ q.points|points }}</span>
     </header>
-    <p class="enonce" id="enonce-{{ i }}">{{ q.enonce }}</p>
+    <p class="enonce" id="enonce-{{ i }}">{{ q.enonce|maths(q.maths) }}</p>
     {% if q.image %}<img src="{{ url_for('image', nom=q.image) }}" alt="Image de la question {{ loop.index }}" class="illustration">{% endif %}
     {% if q.multiple %}<p class="consigne">Plusieurs réponses possibles.
       {% if q.partiel %}<strong>Attention : une case fausse fait perdre des points (jamais moins de 0 à la question).</strong>{% else %}Il faut toutes les bonnes cases et aucune fausse, sinon 0.{% endif %}</p>{% else %}<p class="consigne">Une seule réponse.</p>{% endif %}
@@ -48,7 +48,7 @@
     <label class="reponse">
       <input type="{{ 'checkbox' if q.multiple else 'radio' }}" name="q{{ i }}" value="{{ loop.index0 }}"
              {{ 'checked' if loop.index0 in reponses.get(i|string, []) }}>
-      {{ c.texte }}
+      {{ c.texte|maths(q.maths) }}
     </label>
     {% endfor %}
   </fieldset>

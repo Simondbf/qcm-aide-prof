@@ -27,43 +27,6 @@ for (const bouton of document.querySelectorAll('.imprimer')) {
   bouton.addEventListener('click', () => window.print());
 }
 
-// Réponses : ajouter une ligne (jusqu'au maximum) ou en retirer une (au moins 2). Les numéros suivent l'ordre.
-const ajout = document.getElementById('ajout-choix');
-if (ajout) {
-  const liste = document.getElementById('lignes-choix');
-  const renumeroter = () => {
-    [...liste.children].forEach((ligne, i) => {
-      ligne.querySelector('input[name=choix]').setAttribute('aria-label', `Réponse ${i + 1}`);
-      const juste = ligne.querySelector('input[name=correct]');
-      juste.value = String(i);
-      juste.setAttribute('aria-label', `Réponse ${i + 1} : bonne réponse`);
-      const retirer = ligne.querySelector('.retirer-choix');
-      retirer.setAttribute('aria-label', `Retirer la réponse ${i + 1}`);
-      retirer.hidden = liste.children.length <= 2;
-    });
-    ajout.hidden = liste.children.length >= Number(ajout.dataset.max);
-  };
-  ajout.addEventListener('click', () => {
-    if (liste.children.length >= Number(ajout.dataset.max)) return;
-    const ligne = liste.lastElementChild.cloneNode(true);
-    ligne.querySelector('input[name=choix]').value = '';
-    ligne.querySelector('input[name=correct]').checked = false;
-    liste.append(ligne);
-    renumeroter();
-    ligne.querySelector('input[name=choix]').focus();
-  });
-  liste.addEventListener('click', (ev) => {
-    const bouton = ev.target.closest('.retirer-choix');
-    if (!bouton || liste.children.length <= 2) return;
-    const ligne = bouton.closest('li');
-    const suivante = ligne.nextElementSibling || ligne.previousElementSibling;
-    ligne.remove();
-    renumeroter();
-    suivante.querySelector('input[name=choix]').focus();
-  });
-  renumeroter();
-}
-
 // Garder aria-invalid en phase avec :user-invalid (lecteurs d'écran).
 const synchro = (el) => {
   if (!el.matches?.('input, select, textarea')) return;

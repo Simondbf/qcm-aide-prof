@@ -16,6 +16,7 @@ from markupsafe import Markup
 from werkzeug.datastructures import MultiDict
 
 from commun import a_moi, cle_fr, connecte, db, intitule
+from generateurs import tirer as tirer_generee
 
 bp = Blueprint("epreuves", __name__)
 GRACE = 10  # secondes acceptées après la fin du temps (réseau lent, envoi automatique)
@@ -115,6 +116,11 @@ def tirer(banque_id, nb):
     qs = db().execute("SELECT * FROM questions WHERE banque_id = ?", (banque_id,)).fetchall()
     contenu = []
     for q in random.sample(qs, min(nb, len(qs))):
+        if q["generateur"]:  # nouveaux nombres pour cet élève, figés dans sa copie comme le reste
+            g = tirer_generee(q["generateur"])
+            if g:
+                contenu.append({"image": None, "points": q["points"], "multiple": 0, "partiel": 0, "maths": 1, **g})
+            continue
         choix = [{"texte": c["texte"], "correct": c["correct"]} for c in
                  db().execute("SELECT texte, correct FROM choix WHERE question_id = ?", (q["id"],))]
         random.shuffle(choix)

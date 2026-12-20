@@ -104,10 +104,14 @@ fieldset label { display: block; padding-block: 0.3rem; }
 fieldset .si-multiple { display: none; margin-inline-start: 1.5rem; }
 fieldset:has(#multiple:checked) .si-multiple { display: block; }
 
-.lignes-choix { padding-inline-start: 1.5rem; }
-.lignes-choix li { margin-block-end: 0.5rem; }
-.lignes-choix li > input { width: min(100%, 30rem); }
-.lignes-choix label { display: inline-block; margin-inline-start: 0.5rem; }
+/* Modèle de question : réponses A à D, 2 ou 4 cases (C et D masquées avec « 2 ») */
+.lignes-choix { list-style: none; padding: 0; margin: 0; }
+.lignes-choix li { display: grid; grid-template-columns: 6.5rem 1fr; align-items: center; gap: 0.25rem 0.75rem; margin-block-end: 0.75rem; }
+.lignes-choix li > label:first-child { font-weight: 600; }
+.lignes-choix .case-juste { grid-column: 2; }
+.modele-reponses:has(#nb-2:checked) .en-plus { display: none; }
+.nb-reponses { border: 0; padding: 0; margin-block-end: 0.5rem; display: flex; gap: 1rem; align-items: center; }
+.nb-reponses legend { float: left; margin-inline-end: 0.5rem; }
 
 .message { background: var(--accent-doux); border-inline-start: 4px solid var(--accent); padding: 0.6rem 1rem; border-radius: 0.75rem; }
 .liste { list-style: none; padding: 0.25rem 1.5rem; background: var(--carte); border: 1px solid var(--trait); border-radius: 1.25rem;
@@ -288,5 +292,8 @@ p { max-width: 75ch; }
 }
 .etapes :is(h2, h3) { font-size: 1.2rem; }
 .centre .champ { align-items: center; }
-.lignes-choix .retirer-choix { margin-inline-start: 0.75rem; }
 .reglages-ia { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0 1rem; }
+/* Formules des questions générées (MathML, affiché par le navigateur) */
+math { font-size: 1.15em; }
+.corrige-etapes { margin-block-start: 0.5rem; overflow-x: auto; }
+.corrige-etapes math { margin-block: 0.3rem; }
