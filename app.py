@@ -40,7 +40,8 @@ AJOUTS = [("epreuves", "note_visible", "INTEGER NOT NULL DEFAULT 1"),
           ("profs", "nb_defaut", "INTEGER NOT NULL DEFAULT 20"),
           ("profs", "prenom_dabord", "INTEGER NOT NULL DEFAULT 0"),
           ("epreuves", "ouverte", "INTEGER NOT NULL DEFAULT 0"),
-          ("epreuves", "archivee", "INTEGER NOT NULL DEFAULT 0")]
+          ("epreuves", "archivee", "INTEGER NOT NULL DEFAULT 0"),
+          ("questions", "montrees", "INTEGER")]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profs (
@@ -69,7 +70,8 @@ CREATE TABLE IF NOT EXISTS banques (
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY, banque_id INTEGER NOT NULL REFERENCES banques ON DELETE CASCADE,
   enonce TEXT NOT NULL, image TEXT, points REAL NOT NULL DEFAULT 1,
-  multiple INTEGER NOT NULL DEFAULT 0, partiel INTEGER NOT NULL DEFAULT 0);
+  multiple INTEGER NOT NULL DEFAULT 0, partiel INTEGER NOT NULL DEFAULT 0,
+  montrees INTEGER); -- réponses montrées à chaque élève (2 ou 4), tirées parmi toutes ; NULL = toutes
 CREATE TABLE IF NOT EXISTS choix (
   id INTEGER PRIMARY KEY, question_id INTEGER NOT NULL REFERENCES questions ON DELETE CASCADE,
   texte TEXT NOT NULL, correct INTEGER NOT NULL DEFAULT 0, ordre INTEGER NOT NULL);
@@ -104,6 +106,7 @@ CREATE TABLE IF NOT EXISTS copies (
 """
 FAUX_HASH = generate_password_hash(secrets.token_hex(8))
 MAX_CHOIX = 4
+MAX_RESERVE = 4  # fausses réponses en plus, tirées au hasard pour chaque élève
 
 # Consigne à copier dans une IA (page d'import) : [SUJET], [NOMBRE] et [NIVEAU] sont remplis par la page.
 CONSIGNE_IA = """Écris [NOMBRE] questions de QCM sur [SUJET], niveau [NIVEAU], en français.
@@ -132,6 +135,9 @@ Règles :
 - une ligne vide entre deux questions ; pas de corrigé ni d'explication à la fin ;
 - si une question montre du code, indente-le de 4 espaces, sans ``` (ils fermeraient le bloc) ;
 - options facultatives, toutes dans UNE seule paire d'accolades à la fin de l'énoncé, séparées par des virgules : "{2 pts}" pour une question plus difficile, "{plusieurs}" s'il y a plusieurs bonnes réponses, ou les deux : "{2 pts, plusieurs}"."""
+# Ajoutée à la consigne si le prof coche « réserve de fausses réponses » (page d'import).
+CONSIGNE_RESERVE = """
+- RÉSERVE (remplace la règle des 2 à 4 réponses) : pour chaque question, écris 1 bonne réponse et 5 à 7 mauvaises, toutes plausibles et différentes, et ajoute l'option "montrer 4" dans les accolades : "{montrer 4}", ou avec d'autres options "{2 pts, montrer 4}". Chaque élève n'en verra que 4, tirées au hasard."""
 ECHECS_MAX, ECHECS_DUREE = 10, 15 * 60  # connexion bloquée 15 min après 10 échecs pour un même email
 
 
@@ -257,7 +263,7 @@ def creer_app(data=DATA):
     @app.context_processor
     def contexte():
         session.setdefault("csrf", secrets.token_hex(16))
-        return {"csrf": session["csrf"], "prof_nom": session.get("prof_nom"), "max_choix": MAX_CHOIX,
+        return {"csrf": session["csrf"], "prof_nom": session.get("prof_nom"), "max_choix": MAX_CHOIX, "max_reserve": MAX_RESERVE,
                 "script_theme": Markup(SCRIPT_THEME)}
 
     import epreuves
@@ -655,14 +661,15 @@ def creer_app(data=DATA):
                     flash("Image refusée : formats acceptés PNG, JPEG, GIF, WebP.")
                     return render_template("question.html", banque=b, q=donnees, choix=donnees["choix"])
             with db():
-                valeurs = (donnees["enonce"], image, donnees["points"], donnees["multiple"], donnees["partiel"])
+                valeurs = (donnees["enonce"], image, donnees["points"], donnees["multiple"], donnees["partiel"],
+                           donnees["montrees"])
                 if q:
-                    db().execute("UPDATE questions SET enonce=?, image=?, points=?, multiple=?, partiel=? "
+                    db().execute("UPDATE questions SET enonce=?, image=?, points=?, multiple=?, partiel=?, montrees=? "
                                  "WHERE id = ?", (*valeurs, qid))
                     db().execute("DELETE FROM choix WHERE question_id = ?", (qid,))
                 else:
-                    qid = db().execute("INSERT INTO questions (enonce, image, points, multiple, partiel, "
-                                       "banque_id) VALUES (?, ?, ?, ?, ?, ?)", (*valeurs, b["id"])).lastrowid
+                    qid = db().execute("INSERT INTO questions (enonce, image, points, multiple, partiel, montrees, "
+                                       "banque_id) VALUES (?, ?, ?, ?, ?, ?, ?)", (*valeurs, b["id"])).lastrowid
                 db().executemany("INSERT INTO choix (question_id, texte, correct, ordre) VALUES (?, ?, ?, ?)",
                                  [(qid, t, c, i) for i, (t, c) in enumerate(donnees["choix"])])
             if q and q["image"] != image:
@@ -673,6 +680,9 @@ def creer_app(data=DATA):
             return redirect(url_for("banque", bid=b["id"]))
         choix = [(c["texte"], c["correct"]) for c in db().execute(
             "SELECT * FROM choix WHERE question_id = ? ORDER BY ordre", (qid,))] if q else []
+        # Une bonne réponse au-delà de A à D (question importée) perdrait sa case : seulement alors, bonnes réponses en tête.
+        if q and q["montrees"] and any(juste for _, juste in choix[q["montrees"]:]):
+            choix.sort(key=lambda c: not c[1])
         return render_template("question.html", banque=b, q=q, choix=choix)
 
     @app.route("/banques/<int:bid>/importer", methods=["GET", "POST"])
@@ -683,7 +693,8 @@ def creer_app(data=DATA):
         nb_defaut = db().execute("SELECT nb_defaut FROM profs WHERE id = ?", (session["prof_id"],)).fetchone()[0]
 
         def page(texte):
-            return render_template("importer.html", banque=b, texte=texte, consigne=CONSIGNE_IA, nb_defaut=nb_defaut)
+            return render_template("importer.html", banque=b, texte=texte, consigne=CONSIGNE_IA,
+                                   consigne_reserve=CONSIGNE_RESERVE, nb_defaut=nb_defaut)
         if request.method == "POST":
             fichier = request.files.get("fichier")
             texte = request.form.get("texte", "")
@@ -699,9 +710,9 @@ def creer_app(data=DATA):
             else:
                 with db():
                     for q in questions:
-                        qid = db().execute("INSERT INTO questions (enonce, points, multiple, partiel, banque_id) "
-                                           "VALUES (?, ?, ?, ?, ?)",
-                                           (q["enonce"], q["points"], q["multiple"], q["partiel"], bid)).lastrowid
+                        qid = db().execute("INSERT INTO questions (enonce, points, multiple, partiel, montrees, banque_id) "
+                                           "VALUES (?, ?, ?, ?, ?, ?)",
+                                           (q["enonce"], q["points"], q["multiple"], q["partiel"], q["montrees"], bid)).lastrowid
                         db().executemany("INSERT INTO choix (question_id, texte, correct, ordre) VALUES (?, ?, ?, ?)",
                                          [(qid, t, c, i) for i, (t, c) in enumerate(q["choix"])])
                 flash(f"{len(questions)} question{'s importées' if len(questions) > 1 else ' importée'}.")
@@ -793,9 +804,13 @@ def lire_question(form):
         textes = textes[:2]
     justes = set(form.getlist("correct"))
     choix = [(t.strip(), int(str(i) in justes)) for i, t in enumerate(textes) if t.strip()]
+    reserve = [(t.strip(), 0) for t in form.getlist("reserve") if t.strip()]
+    n = form.get("nb_reponses") or form.get("montrer")  # formulaire / import
+    montrees = int(n) if n in ("2", "4") else None
     multiple = int(form.get("multiple") == "1")
     donnees = {"enonce": form.get("enonce", "").strip(), "multiple": multiple,
-               "partiel": int(multiple and form.get("partiel") == "1"), "choix": choix, "image": None}
+               "partiel": int(multiple and form.get("partiel") == "1"), "choix": choix + reserve, "image": None,
+               "montrees": montrees}
     donnees["points_txt"] = form.get("points", "1").strip()
     ok = re.fullmatch(r"[0-9]{1,3}([.,][0-9]{1,2})?", donnees["points_txt"])
     donnees["points"] = float(donnees["points_txt"].replace(",", ".")) if ok else 0
@@ -804,9 +819,12 @@ def lire_question(form):
         return "L'énoncé est vide.", donnees
     if not 0 < donnees["points"] <= 100:
         return "Les points doivent être un nombre entre 0,01 et 100, 2 décimales au plus (ex. 1 ou 0,5).", donnees
+    if len(reserve) > MAX_RESERVE:
+        return f"{MAX_RESERVE} fausses réponses au maximum dans la réserve.", donnees
+    choix = donnees["choix"]
     if len(donnees["enonce"]) > 5000 or any(len(t) > 500 for t, _ in choix):
         return "Texte trop long (énoncé : 5000 caractères, réponse : 500).", donnees
-    if len(choix) > MAX_CHOIX:
+    if len(choix) > (MAX_CHOIX + MAX_RESERVE if montrees else MAX_CHOIX):
         return f"{MAX_CHOIX} réponses au maximum : retire-en.", donnees
     if len({t.casefold() for t, _ in choix}) < len(choix):
         return "Deux réponses sont identiques.", donnees
@@ -816,10 +834,12 @@ def lire_question(form):
         return "Coche au moins une bonne réponse.", donnees
     if not multiple and nb_justes > 1:
         return "Question à une seule bonne réponse : coche une seule réponse, ou choisis « plusieurs bonnes réponses ».", donnees
+    if montrees and len(choix) > montrees and nb_justes >= montrees:
+        return f"Chaque élève voit {montrees} réponses : coche au plus {'1 bonne réponse' if montrees == 2 else f'{montrees - 1} bonnes réponses'} pour qu'il en reste une fausse.", donnees
     return None, donnees
 
 
-OPTION_MD = r"(?:\d+(?:[.,]\d+)?\s*(?:pts?|points?)|partiel|plusieurs(?:\s+(?:bonnes\s+)?réponses)?)"
+OPTION_MD = r"(?:\d+(?:[.,]\d+)?\s*(?:pts?|points?)|partiel|montrer\s+[24]|plusieurs(?:\s+(?:bonnes\s+)?réponses)?)"
 OPTIONS_MD = re.compile(rf"\{{\s*({OPTION_MD}(?:\s*[,;]\s*{OPTION_MD})*)\s*\}}\s*\.?\s*$", re.I)
 # Puces et cases telles que les IA et Word les écrivent : « - [x] », « • [ x ] », « 1. [✓] », case vide avec espace insécable.
 CASE_MD = re.compile(r"\s*(?:[-*+•–·▪◦]|\d+[.)])\s*\[\s*([xX✓✔]?)\s*\]\s*(.*)")
@@ -898,6 +918,7 @@ def lire_markdown(texte):
         multiple = "plusieurs" in options or len(justes) > 1
         form = MultiDict([("enonce", enonce), ("points", points.group(1) if points else "1"),
                           ("multiple", "1" if multiple else "0"), ("partiel", "1" if "partiel" in options else "0")]
+                         + [("montrer", m.group(1)) for m in [re.search(r"montrer\s+([24])", options)] if m]
                          + [("choix", t) for t, _ in b["choix"]] + [("correct", i) for i in justes])
         erreur, donnees = lire_question(form)
         erreur = b.get("erreur") or erreur
@@ -921,6 +942,8 @@ def ecrire_markdown(nom, questions, choix):
               "« Importer des questions ». Les images ne sont pas incluses.", ""]
     for q in questions:
         options = [f"{q['points']:g} pts"] + (["plusieurs"] if q["multiple"] else []) + (["partiel"] if q["partiel"] else [])
+        if q["montrees"] and len(choix[q["id"]]) > q["montrees"]:  # réserve de fausses réponses
+            options.append(f"montrer {q['montrees']}")
         premiere, *suite = [proteger_md(l) for l in q["enonce"].splitlines() or [""]]
         # Ce que l'import interprète serait mal relu : précédé ou suivi d'un caractère invisible (\u200b, pas un espace).
         if NUMERO_MD.match(premiere.lstrip()):

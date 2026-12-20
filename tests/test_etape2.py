@@ -690,7 +690,7 @@ def test_revue_import_ia_et_listes():
     qs, _ = lire_markdown("## V ? {2 pts} {plusieurs}\n- [x] a\n- [x] b\n- [ ] c\n\n## Corrigé\n1. a")
     assert len(qs) == 1 and qs[0]["points"] == 2 and qs[0]["multiple"]
     # Aller-retour : numéros en tête d'énoncé et lettres des réponses gardés, sans caractère invisible.
-    md = ecrire_markdown("B", [{"id": 1, "enonce": "1. Liste {2 pts}", "points": 1, "multiple": 0, "partiel": 0}],
+    md = ecrire_markdown("B", [{"id": 1, "enonce": "1. Liste {2 pts}", "points": 1, "multiple": 0, "partiel": 0, "montrees": None}],
                          {1: [{"texte": "A) un", "correct": 1}, {"texte": "B) deux", "correct": 0}]})
     qs, err = lire_markdown(md)
     assert not err and qs[0]["enonce"] == "1. Liste {2 pts}" and [c[0] for c in qs[0]["choix"]] == ["A) un", "B) deux"]

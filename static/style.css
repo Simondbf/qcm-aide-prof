@@ -112,6 +112,8 @@ fieldset:has(#multiple:checked) .si-multiple { display: block; }
 .modele-reponses:has(#nb-2:checked) .en-plus { display: none; }
 .nb-reponses { border: 0; padding: 0; margin-block-end: 0.5rem; display: flex; gap: 1rem; align-items: center; }
 .nb-reponses legend { float: left; margin-inline-end: 0.5rem; }
+.reserve { margin-block-start: 1rem; }
+.reserve .lignes-choix li { grid-template-columns: 9.5rem 1fr; }
 
 .message { background: var(--accent-doux); border-inline-start: 4px solid var(--accent); padding: 0.6rem 1rem; border-radius: 0.75rem; }
 .liste { list-style: none; padding: 0.25rem 1.5rem; background: var(--carte); border: 1px solid var(--trait); border-radius: 1.25rem;

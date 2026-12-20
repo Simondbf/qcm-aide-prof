@@ -37,7 +37,9 @@
       <input id="ia-niveau" data-ia="NIVEAU" placeholder="ex. 5e primaire, 2e secondaire, CM2" maxlength="100">
     </div>
   </div>
-  <pre id="consigne-ia" class="exemple" data-modele="{{ consigne }}">{{ consigne }}</pre>
+  <label class="case-ia"><input type="checkbox" id="ia-reserve" checked>
+    Réserve de fausses réponses : l'IA écrit 6 à 8 réponses par question, chaque élève en voit 4 tirées au hasard</label>
+  <pre id="consigne-ia" class="exemple" data-modele="{{ consigne }}" data-reserve="{{ consigne_reserve }}">{{ consigne }}</pre>
   <button type="button" class="copier principal" data-cible="consigne-ia">Copier la consigne</button>
   <span class="discret" role="status" id="copie-etat"></span>
 </section>
@@ -60,7 +62,9 @@
     <li>Facultatif, à la fin de l'énoncé, dans <strong>une seule</strong> paire d'accolades, séparés par des virgules : les points
       (<code>{2 pts}</code> ; 1 par défaut), <code>partiel</code> pour les points partiels, <code>plusieurs</code> pour proposer plusieurs cases
       même s'il n'y a qu'une bonne réponse. Exemple : <code>{2 pts, plusieurs}</code>. Une question avec plusieurs <code>[x]</code>
-      est automatiquement à plusieurs bonnes réponses.</li>
+      est automatiquement à plusieurs bonnes réponses.
+      <code>montrer 4</code> (ou <code>montrer 2</code>) : jusqu'à {{ max_choix + max_reserve }} réponses, et chaque élève en voit 4 (ou 2),
+      les bonnes et des fausses tirées au hasard.</li>
     <li>Si une question a une erreur, rien n'est importé : le texte reste dans la zone, corrige-le et importe à nouveau.</li>
   </ul>
 </section>

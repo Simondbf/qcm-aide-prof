@@ -159,3 +159,63 @@ def test_modele_de_question_2_ou_4_reponses(tmp_path):
         qid, = db().execute("SELECT id FROM questions").fetchone()
         assert [r[0] for r in db().execute("SELECT texte FROM choix ORDER BY ordre")] == ["Oui", "Non"]
     assert 'id="nb-2" checked' in c.get(f"/questions/{qid}").get_data(as_text=True)
+
+
+def test_reserve_de_fausses_reponses(tmp_path):
+    import json
+    from app import creer_app
+    from commun import db
+    from epreuves import tirer
+    app = creer_app(tmp_path)
+    c = app.test_client()
+    inscrire(c, "p@ecole.be")
+    t = csrf(c, "/banques")
+    bid = c.post("/banques", data={"csrf": t, "nom": "B"}).headers["Location"].rsplit("/", 1)[1]
+    base = {"csrf": t, "enonce": "Capitale ?", "points": "1", "multiple": "0", "nb_reponses": "4", "correct": ["2"]}
+    c.post(f"/banques/{bid}/questions/nouvelle", data={**base, "choix": ["Lyon", "Nice", "Paris", "Lille"],
+           "reserve": ["Brest", "Metz", "", "Pau"]})
+    with app.test_request_context():
+        qid, montrees = db().execute("SELECT id, montrees FROM questions").fetchone()
+        assert montrees == 4 and db().execute("SELECT COUNT(*) FROM choix").fetchone()[0] == 7
+        vus = set()
+        for _ in range(200):
+            q, = tirer(int(bid), 1)
+            assert len(q["choix"]) == 4 and [x["texte"] for x in q["choix"] if x["correct"]] == ["Paris"]
+            vus |= {x["texte"] for x in q["choix"]}
+        assert vus == {"Lyon", "Nice", "Paris", "Lille", "Brest", "Metz", "Pau"}  # toutes les fausses sortent
+    page = c.get(f"/questions/{qid}").get_data(as_text=True)  # modifier : la réserve est relue dans ses cases
+    assert 'name="reserve" value="Pau"' in page and "<details class=\"reserve\" open>" in page
+    assert re.findall(r'name="choix" value="([^"]*)"', page) == ["Lyon", "Nice", "Paris", "Lille"]  # ordre du prof gardé
+    assert "en voit 4 sur 7" in c.get(f"/banques/{bid}").get_data(as_text=True)
+    # aller-retour export / import : « montrer 4 » garde la réserve
+    md = c.get(f"/banques/{bid}/export.md").get_data(as_text=True)
+    assert "montrer 4" in md
+    c.post(f"/banques/{bid}/importer", data={"csrf": t, "texte": md})
+    with app.test_request_context():
+        assert [r[0] for r in db().execute("SELECT montrees FROM questions")] == [4, 4]
+        assert db().execute("SELECT COUNT(*) FROM choix").fetchone()[0] == 14
+    # erreurs : trop de bonnes réponses pour ce qui est montré, réserve trop grande
+    r = c.post(f"/banques/{bid}/questions/nouvelle", data={**base, "multiple": "1", "nb_reponses": "2",
+               "choix": ["a", "b"], "correct": ["0", "1"], "reserve": ["c"]}).get_data(as_text=True)
+    assert "coche au plus 1 bonne réponse pour" in r
+    r = c.post(f"/banques/{bid}/questions/nouvelle", data={**base, "choix": ["a", "b", "c", "d"],
+               "reserve": ["e", "f", "g", "h", "i"]}).get_data(as_text=True)
+    assert "4 fausses réponses au maximum" in r
+
+
+def test_consigne_ia_avec_reserve(tmp_path):
+    from app import CONSIGNE_RESERVE, creer_app, lire_markdown
+    # Ce que l'IA rend en suivant la consigne : 1 bonne + 7 fausses, {montrer 4}. La bonne en 7e position.
+    md = "## Capitale ? {2 pts, montrer 4}\n" + "".join(f"- [ ] v{i}\n" for i in range(6)) + "- [x] Paris\n- [ ] v7\n"
+    qs, err = lire_markdown(md)
+    assert not err and qs[0]["montrees"] == 4 and len(qs[0]["choix"]) == 8 and qs[0]["points"] == 2
+    app = creer_app(tmp_path)
+    c = app.test_client()
+    inscrire(c, "p@ecole.be")
+    t = csrf(c, "/banques")
+    bid = c.post("/banques", data={"csrf": t, "nom": "B"}).headers["Location"].rsplit("/", 1)[1]
+    page = c.get(f"/banques/{bid}/importer").get_data(as_text=True)
+    assert 'id="ia-reserve" checked' in page and "montrer 4" in CONSIGNE_RESERVE
+    c.post(f"/banques/{bid}/importer", data={"csrf": t, "texte": md})
+    page = c.get("/questions/1").get_data(as_text=True)  # la bonne réponse, 7e, remonte dans A à D avec sa case cochée
+    assert re.findall(r'name="choix" value="([^"]*)"', page)[0] == "Paris" and 'value="0" checked' in page

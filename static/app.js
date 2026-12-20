@@ -288,8 +288,10 @@ if (consigne) {
     let texte = consigne.dataset.modele;
     if (!document.getElementById('ia-niveau').value.trim()) texte = texte.replace(', niveau [NIVEAU]', '');
     for (const c of champs) texte = texte.replaceAll(`[${c.dataset.ia}]`, () => c.value.trim() || `[${c.dataset.ia}]`); // fonction : pas d'interprétation des $
+    if (reserve.checked) texte += consigne.dataset.reserve;
     consigne.textContent = texte;
   };
-  for (const c of champs) c.addEventListener('input', remplir);
+  const reserve = document.getElementById('ia-reserve');
+  for (const c of [...champs, reserve]) c.addEventListener(c === reserve ? 'change' : 'input', remplir);
   remplir();
 }

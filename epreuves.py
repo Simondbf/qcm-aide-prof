@@ -117,6 +117,9 @@ def tirer(banque_id, nb):
     for q in random.sample(qs, min(nb, len(qs))):
         choix = [{"texte": c["texte"], "correct": c["correct"]} for c in
                  db().execute("SELECT texte, correct FROM choix WHERE question_id = ?", (q["id"],))]
+        if q["montrees"] and len(choix) > q["montrees"]:  # réserve : les bonnes + des fausses au hasard
+            justes = [c for c in choix if c["correct"]]
+            choix = justes + random.sample([c for c in choix if not c["correct"]], q["montrees"] - len(justes))
         random.shuffle(choix)
         contenu.append({"enonce": q["enonce"], "image": q["image"], "points": q["points"],
                         "multiple": q["multiple"], "partiel": q["partiel"], "choix": choix})

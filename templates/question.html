@@ -12,13 +12,16 @@
   </div>
 
   {% set lettres = "ABCD" %}
-  {% set lignes = choix + [('', 0)] * ([max_choix - choix|length, 0]|max) %}
+  {# n réponses montrées : A à D (A et B seules avec « 2 ») ; au-delà, la réserve de fausses réponses #}
+  {% set n = q.montrees if q and q.montrees else (2 if choix|length == 2 else max_choix) %}
+  {% set lignes = choix[:n] + [('', 0)] * (max_choix - choix[:n]|length) %}
+  {% set reserve = choix[n:] + [('', 0)] * ([max_reserve - choix[n:]|length, 0]|max) %}
   <fieldset class="modele-reponses">
     <legend>Réponses</legend>
     <fieldset class="nb-reponses">
-      <legend>Nombre de réponses</legend>
-      <label><input type="radio" name="nb_reponses" value="2" id="nb-2" {{ 'checked' if choix|length == 2 }}> 2</label>
-      <label><input type="radio" name="nb_reponses" value="4" {{ 'checked' if choix|length != 2 }}> 4</label>
+      <legend>Nombre de réponses montrées à chaque élève</legend>
+      <label><input type="radio" name="nb_reponses" value="2" id="nb-2" {{ 'checked' if n == 2 }}> 2</label>
+      <label><input type="radio" name="nb_reponses" value="4" {{ 'checked' if n != 2 }}> 4</label>
     </fieldset>
     <p class="aide">Écris chaque réponse dans sa case et coche la bonne (ou les bonnes).</p>
     <ol class="lignes-choix">
@@ -31,6 +34,19 @@
       </li>
       {% endfor %}
     </ol>
+    <details class="reserve" {{ 'open' if choix[n:] }}>
+      <summary>Réserve : d'autres fausses réponses (facultatif)</summary>
+      <p class="aide">Chaque élève voit la ou les bonnes réponses, complétées par des fausses tirées au hasard parmi toutes
+        (celles du dessus et celles-ci) : tes élèves n'ont pas tous les mêmes propositions.</p>
+      <ol class="lignes-choix">
+        {% for texte, _ in reserve %}
+        <li>
+          <label for="reserve-{{ loop.index0 }}">Fausse réponse {{ loop.index }}</label>
+          <input id="reserve-{{ loop.index0 }}" name="reserve" value="{{ texte }}" maxlength="500">
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
   </fieldset>
 
   <fieldset>

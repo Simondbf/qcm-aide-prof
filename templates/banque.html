@@ -19,7 +19,8 @@
   </header>
   <p class="enonce">{{ q.enonce }}</p>
   {% if q.image %}<img src="{{ url_for('image', nom=q.image) }}" alt="Image de la question {{ loop.index }}" class="vignette">{% endif %}
-  <p class="discret">{% if q.multiple %}Plusieurs bonnes réponses · {{ "points partiels" if q.partiel else "tout juste ou 0" }}{% else %}Une seule bonne réponse{% endif %}</p>
+  <p class="discret">{% if q.multiple %}Plusieurs bonnes réponses · {{ "points partiels" if q.partiel else "tout juste ou 0" }}{% else %}Une seule bonne réponse{% endif %}
+    {%- if q.montrees and choix[q.id]|length > q.montrees %} · chaque élève en voit {{ q.montrees }} sur {{ choix[q.id]|length }} (fausses tirées au hasard){% endif %}</p>
   <ul class="choix">
     {% for c in choix[q.id] %}<li class="{{ 'juste' if c.correct }}">{% if c.correct %}<span role="img" aria-label="Bonne réponse">✔</span> {% endif %}{{ c.texte }}</li>{% endfor %}
   </ul>
